@@ -263,7 +263,7 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
               className="h-10 rounded-lg border border-slate-300 px-3 font-mono text-[13px] outline-none focus:border-slate-900"
             />
           </div>
-          <p className="text-xs text-slate-500">단계에 runner 가 지정되어 있으면 그 값이 우선합니다 (예: 개발 = Codex, 개발검수 = Claude Code).</p>
+          <p className="text-xs text-slate-500">Mock 을 고르면 모든 단계를 Mock 으로 시험 실행합니다. 그 외에는 단계에 지정된 실행기가 우선합니다 (예: 개발 = Codex, 개발검수 = Claude Code).</p>
 
           {submitError && (
             <div role="alert" className="whitespace-pre-line rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">
