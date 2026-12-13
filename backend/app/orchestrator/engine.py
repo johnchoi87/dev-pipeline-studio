@@ -5,6 +5,7 @@
 - 단계별 실행기 선택(단계 지정 > 실행 요청), 이전 단계 산출물 전달
 - 실시간 이벤트 발행(state_updated / log_appended / run_finished) 및 파일 영속화
 - 프롬프트 템플릿이 아직 없는 단계에 도달하면 그 지점에서 실행을 정상 종료
+- 파일을 수정하는 단계(개발)는 첫 실행 직전에 만든 작업 공간(git worktree, 전용 브랜치)에서 실행
 
 아직 미구현 (다음 단계에서 추가):
 - auto_pass 외 게이트 판정(command_check / llm_review / hybrid) 및 루프백
@@ -37,6 +38,8 @@ from ..storage.run_store import RunStore
 from .prompting import load_template
 from .runner import RUNNER_EXECUTABLES, RUNNER_LABELS, RunnerError, RunnerEvent, resolve_runner
 from .stage_executor import execute_stage
+from .tool_policy import is_write_stage
+from .workspace import Workspace, WorkspaceError, ensure_workspace, git_repo_problem
 
 
 class RunRequestError(ValueError):
@@ -122,10 +125,14 @@ class RunManager:
         if not repo.is_dir():
             raise RunRequestError(f"repo_path 디렉터리가 존재하지 않습니다: {repo}")
         config = load_config(self.config_path)
+        stages = [s for s in config.sorted_stages() if stage_is_implemented(s)]
+        # 파일을 수정하는 단계는 git worktree 작업 공간이 필요하다
+        if any(is_write_stage(s.allowed_tools) for s in stages):
+            problem = git_repo_problem(repo)
+            if problem:
+                raise RunRequestError(f"개발 단계는 git 저장소에서만 실행할 수 있습니다. {problem}")
         # 실제 실행될 단계들이 요구하는 CLI 가 설치되어 있는지 미리 확인
-        needed = {resolve_runner(s, req.runner) for s in config.sorted_stages() if stage_is_implemented(s)} | {
-            req.runner
-        }
+        needed = {resolve_runner(s, req.runner) for s in stages} | {req.runner}
         missing = [r for r in needed if r in RUNNER_EXECUTABLES and not shutil.which(RUNNER_EXECUTABLES[r])]
         if missing:
             names = ", ".join(f"{RUNNER_LABELS[m]}({RUNNER_EXECUTABLES[m]})" for m in sorted(missing))
@@ -192,6 +199,7 @@ class RunManager:
         config = state.pipeline_snapshot
         repo = Path(state.repo_path)
         upstream: dict[str, ArtifactVersion] = {}
+        workspace: Workspace | None = None
         state.status = "RUNNING"
         self._log(state, None, f"파이프라인 실행 시작 · {config.name} · 브랜치 {state.branch_name}")
         self._publish(state)
@@ -206,7 +214,11 @@ class RunManager:
                         "warn",
                     )
                     break
-                version = await self._run_stage(state, stage, repo, upstream)
+                if is_write_stage(stage.allowed_tools) and workspace is None:
+                    workspace = await self._prepare_workspace(state, stage, repo)
+                    if workspace is None:
+                        return  # 실패 처리 완료
+                version = await self._run_stage(state, stage, repo, upstream, workspace)
                 if version is None:
                     return  # 실패 처리 완료
                 upstream[stage.id] = version
@@ -233,8 +245,35 @@ class RunManager:
         self._publish(state)
         self._broadcast(state.run_id, "run_finished", state.model_dump(mode="json"))
 
+    async def _prepare_workspace(self, state: RunState, stage: StageConfig, repo: Path) -> Workspace | None:
+        try:
+            ws, created = await asyncio.to_thread(
+                ensure_workspace, repo, self.artifacts.root / state.run_id, state.branch_name
+            )
+        except WorkspaceError as exc:
+            state.stage_states[stage.id].status = "FAILED"
+            state.status = "FAILED"
+            self._log(state, stage.id, f"작업 공간을 만들지 못했습니다: {exc}", "error")
+            self._finish(state)
+            return None
+        if ws.branch != state.branch_name:
+            msg = f"브랜치 '{state.branch_name}' 가 이미 있어 '{ws.branch}' 를 사용합니다."
+            self._log(state, stage.id, msg, "warn")
+        state.branch_name = ws.branch
+        state.workspace_path = str(ws.path)
+        state.base_commit = ws.base_commit
+        verb = "생성" if created else "재사용"
+        self._log(state, stage.id, f"작업 공간 {verb}: {ws.path} · 브랜치 {ws.branch} · 기준 커밋 {ws.base_commit[:8]}")
+        self._publish(state)
+        return ws
+
     async def _run_stage(
-        self, state: RunState, stage: StageConfig, repo: Path, upstream: dict[str, ArtifactVersion]
+        self,
+        state: RunState,
+        stage: StageConfig,
+        repo: Path,
+        upstream: dict[str, ArtifactVersion],
+        workspace: Workspace | None = None,
     ) -> ArtifactVersion | None:
         ss = state.stage_states[stage.id]
         runner_name = resolve_runner(stage, state.runner)
@@ -265,6 +304,7 @@ class RunManager:
                 store=self.artifacts,
                 upstream=dict(upstream),
                 on_event=on_event,
+                workspace=workspace if is_write_stage(stage.allowed_tools) else None,
             )
         except RunnerError as exc:
             ss.status = "FAILED"

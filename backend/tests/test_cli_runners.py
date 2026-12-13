@@ -160,3 +160,32 @@ sys.exit(1)
     )
     with pytest.raises(RunnerError, match="not logged in"):
         await run_with(CodexRunner(executable=str(exe)), config, store, repo)
+
+
+async def test_codex_auth_error_logged_once(config, repo, tmp_path, make_fake_cli):
+    from app.orchestrator.runner import RunnerError, StageContext
+    from app.orchestrator.runners.codex_runner import CodexRunner
+
+    script, _ = make_fake_cli(
+        "codex_auth",
+        """
+        msg = "Your access token could not be refreshed."
+        print(json.dumps({"type": "error", "message": msg}), flush=True)
+        print(json.dumps({"type": "turn.failed", "error": {"message": msg}}), flush=True)
+        sys.exit(1)
+        """,
+    )
+    ctx = StageContext(
+        run_id="r",
+        stage=config.stage("analysis"),
+        attempt=1,
+        task_prompt="t",
+        repo_path=repo,
+        prompt="p",
+        work_dir=tmp_path / "w",
+    )
+    events = []
+    with pytest.raises(RunnerError, match="access token could not be refreshed"):
+        await CodexRunner(executable=str(script)).run(ctx, events.append)
+    errors = [e.message for e in events if e.level == "error"]
+    assert errors == ["Codex 오류: Your access token could not be refreshed."]

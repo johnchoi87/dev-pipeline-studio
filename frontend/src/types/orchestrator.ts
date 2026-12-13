@@ -92,6 +92,9 @@ export interface RunState {
   stage_states: Record<string, StageExecutionState>;
   loopback_history: LoopbackEvent[];
   agents: AgentState[];
+  /** 파일을 수정하는 단계용 작업 공간 (대상 저장소의 git worktree). 첫 쓰기 단계 직전에 생성 */
+  workspace_path?: string | null;
+  base_commit?: string | null;
 }
 
 export interface ArtifactVersion {
@@ -106,6 +109,8 @@ export interface ArtifactVersion {
   feedback_applied: LoopbackEvent[];
   /** 이 회차 산출물에 대한 게이트 판정 (auto_pass 단계는 null) */
   verdict: 'PASS' | 'REJECTED' | null;
+  /** 산출물 외의 에이전트 보고 (개발 단계: 작업 보고 Markdown, 산출물은 diff) */
+  notes?: string | null;
 }
 
 export interface StageArtifacts {
@@ -151,3 +156,9 @@ export type StreamEvent =
   | { type: 'state_updated'; data: RunState }
   | { type: 'log_appended'; data: LogLine }
   | { type: 'run_finished'; data: RunState };
+
+/** 실행기 선택 규칙 (백엔드 resolve_runner 와 동일): Mock 요청이면 모든 단계 mock, 아니면 단계 지정 > 요청 */
+export function resolveRunner(stage: Pick<StageConfig, 'runner'>, requested: RunnerType): RunnerType {
+  if (requested === 'mock') return 'mock';
+  return stage.runner ?? requested;
+}

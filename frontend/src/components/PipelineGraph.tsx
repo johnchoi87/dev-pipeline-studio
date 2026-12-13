@@ -11,6 +11,7 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import type { PipelineConfig, RunState, RunnerType, StageConfig, StageExecutionState } from '../types/orchestrator';
+import { resolveRunner } from '../types/orchestrator';
 import { sortedStages } from '../lib/validateConfig';
 import { RunnerBadge, STAGE_STYLE } from './ui';
 
@@ -81,7 +82,7 @@ export function PipelineGraph({ config, run, selectedStageId = null, onSelectSta
       data: {
         stage,
         state: run?.stage_states[stage.id] ?? EMPTY_STATE,
-        runner: stage.runner ?? run?.runner ?? defaultRunner,
+        runner: run ? resolveRunner(stage, run.runner) : (stage.runner ?? defaultRunner),
         selected: stage.id === selectedStageId,
       },
     }));

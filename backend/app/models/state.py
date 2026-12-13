@@ -54,6 +54,8 @@ class ArtifactVersion(BaseModel):
     runner: RunnerType
     feedback_applied: list[LoopbackEvent] = Field(default_factory=list)
     verdict: Verdict | None = None
+    notes: str | None = None
+    """산출물 외의 에이전트 보고 (예: 개발 단계의 작업 보고 Markdown — 산출물은 diff)."""
 
 
 class RunState(BaseModel):
@@ -73,6 +75,9 @@ class RunState(BaseModel):
     stage_states: dict[str, StageExecutionState] = Field(default_factory=dict)
     loopback_history: list[LoopbackEvent] = Field(default_factory=list)
     agents: list[AgentState] = Field(default_factory=list)
+    workspace_path: str | None = None
+    """파일을 수정하는 단계용 작업 공간 (대상 저장소의 git worktree). 첫 쓰기 단계 직전에 생성."""
+    base_commit: str | None = None
 
 
 class LogLine(BaseModel):

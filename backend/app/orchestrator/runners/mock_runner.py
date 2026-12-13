@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 
 from ...models.state import LoopbackEvent
 from ..runner import AgentRunner, EventCallback, RunnerEvent, RunnerResult, StageContext, emit
+from ..tool_policy import is_write_stage
 
 
 def _feedback_md(feedback: list[LoopbackEvent]) -> str:
@@ -87,7 +89,94 @@ def _generic(ctx: StageContext) -> str:
     return f"# {ctx.stage.name} ({ctx.attempt}차, Mock)\n\n작업: {ctx.task_prompt}\n{_feedback_md(ctx.feedback)}"
 
 
-CONTENT_BUILDERS = {"analysis": _analysis_prd}
+def _design_doc(ctx: StageContext) -> str:
+    prd = ctx.upstream.get("analysis")
+    req_ids = list(dict.fromkeys(re.findall(r"\bFR-\d+\b", prd.content))) if prd else []
+    title = next((ln.strip() for ln in ctx.task_prompt.splitlines() if ln.strip()), "작업").lstrip("# ")
+    tasks = "\n".join(f"- [ ] T-{i}. {rid} 구현 및 테스트 (관련: {rid})" for i, rid in enumerate(req_ids, 1))
+    trace = "\n".join(
+        f"| {rid} | 3. D-1, 4. 변경 상세 | T-{i} | test_{rid.lower().replace('-', '_')} |"
+        for i, rid in enumerate(req_ids, 1)
+    )
+    prd_note = f"`{prd.filename}` {prd.attempt}차" if prd else "(PRD 없음)"
+    return f"""# 설계서: {title}
+
+> 기준 문서: {prd_note} · 시도 {ctx.attempt}차 · 생성: MockRunner
+
+## 1. 개요
+PRD의 요구사항을 기존 모듈 구조 안에서 구현한다. 새 의존성 없이 기존 관례(계층·오류 처리·테스트 방식)를 따른다.
+
+## 2. 현재 구조
+- (Mock) 저장소를 실제로 분석하지 않았다. 실제 설계는 Claude Code / Codex 실행기를 선택한다.
+
+## 3. 설계 결정
+| ID | 결정 | 검토한 대안 | 선택 이유 |
+| --- | --- | --- | --- |
+| D-1 | 기존 서비스 계층에 기능 추가 | 별도 모듈 신설 | 변경 범위 최소화 |
+
+## 4. 변경 상세
+| 파일 | 구분 | 변경 내용 |
+| --- | --- | --- |
+| (Mock) | 수정 | 실제 실행 시 파일별 변경이 나열된다 |
+
+## 5. 인터페이스·데이터 변경
+없음
+
+## 6. 처리 흐름
+1. 요청 수신 → 2. 검증 → 3. 처리 → 4. 결과 반환 (오류 시 명시적 예외)
+
+## 7. 테스트 전략
+| 테스트 | 위치 | 검증 내용 | 관련 요구사항 |
+| --- | --- | --- | --- |
+| 단위 테스트 | tests/ | 정상·예외 경로 | {", ".join(req_ids) or "-"} |
+
+## 8. 구현 작업 순서
+{tasks or "- [ ] T-1. 요청 기능 구현"}
+
+## 9. 요구사항 추적표
+| 요구사항 | 설계 반영 위치 | 구현 작업 | 테스트 |
+| --- | --- | --- | --- |
+{trace or "| - | - | - | - |"}
+
+## 10. 리스크 및 미해결 사항
+- (Mock) 실제 실행에서 확인 필요
+{_feedback_md(ctx.feedback)}"""
+
+
+MOCK_CHANGE_FILE = "DEVAGENT_MOCK_CHANGES.md"
+
+
+def _apply_mock_change(ctx: StageContext) -> None:
+    """쓰기 단계: 작업 공간에 실제 파일 변경을 만들어 diff·커밋 흐름을 검증할 수 있게 한다."""
+    path = ctx.repo_path / MOCK_CHANGE_FILE
+    old = path.read_text(encoding="utf-8") if path.exists() else "# DevAgent Mock 변경 기록\n\n"
+    line = f"- {ctx.stage.name} {ctx.attempt}차: {ctx.task_prompt.strip().splitlines()[0][:80]}\n"
+    path.write_text(old + line, encoding="utf-8")
+
+
+def _dev_report(ctx: StageContext) -> str:
+    return f"""# 개발 작업 보고
+
+## 1. 구현 요약
+(Mock) 실제 코드를 작성하지 않고 `{MOCK_CHANGE_FILE}` 에 변경 기록 한 줄을 추가했다. 시도 {ctx.attempt}차.
+
+## 2. 변경 파일
+| 파일 | 구분 | 내용 |
+| --- | --- | --- |
+| {MOCK_CHANGE_FILE} | {"신규" if ctx.attempt == 1 else "수정"} | Mock 변경 기록 |
+
+## 3. 작업 체크리스트
+- [x] T-1. (Mock) 변경 기록 추가
+
+## 4. 테스트
+- (Mock) 실행하지 않음
+
+## 5. 설계와 달라진 점·미해결
+- 없음
+{_feedback_md(ctx.feedback)}"""
+
+
+CONTENT_BUILDERS = {"analysis": _analysis_prd, "design": _design_doc, "dev": _dev_report}
 
 
 class MockRunner(AgentRunner):
@@ -104,5 +193,7 @@ class MockRunner(AgentRunner):
             if self.delay:
                 await asyncio.sleep(self.delay)
             await emit(on_event, RunnerEvent("tool", f"{tool} (시뮬레이션)", tool=tool))
+        if is_write_stage(ctx.stage.allowed_tools):
+            _apply_mock_change(ctx)
         builder = CONTENT_BUILDERS.get(ctx.stage.id, _generic)
         return RunnerResult(content=builder(ctx), meta={"simulated": True})

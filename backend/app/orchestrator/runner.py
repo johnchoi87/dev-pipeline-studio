@@ -47,6 +47,8 @@ class StageContext:
     """실행기가 임시 파일(예: codex 의 마지막 메시지)을 둘 수 있는 회차 전용 디렉터리."""
     feedback: list[LoopbackEvent] = field(default_factory=list)
     previous_artifact: ArtifactVersion | None = None
+    upstream: dict[str, ArtifactVersion] = field(default_factory=dict)
+    """앞 단계들의 최신 산출물 (stage_id → 버전). 프롬프트에도 이미 포함되어 있다."""
 
 
 @dataclass
@@ -82,7 +84,13 @@ async def emit(on_event: EventCallback | None, event: RunnerEvent) -> None:
 
 
 def resolve_runner(stage: StageConfig, requested: RunnerType) -> RunnerType:
-    """선택 우선순위: 단계 지정 > 실행 요청 (SPEC FR-5)."""
+    """선택 우선순위: 단계 지정 > 실행 요청 (SPEC FR-5).
+
+    단, 실행 요청이 mock 이면 모든 단계를 mock 으로 실행한다.
+    Mock 은 "실제 LLM 을 쓰지 않는 시험 실행"이므로 단계 지정(예: 개발=codex)보다 우선한다.
+    """
+    if requested == "mock":
+        return "mock"
     return stage.runner or requested
 
 

@@ -93,8 +93,13 @@ class CodexRunner(AgentRunner):
             elif etype == "turn.completed" and isinstance(ev.get("usage"), dict):
                 usage = ev["usage"]
             elif etype in ("error", "turn.failed") or itype == "error":
-                error_text = str(ev.get("message") or item.get("message") or ev.get("error") or line)[:1000]
-                await emit(on_event, RunnerEvent("log", f"Codex 오류: {error_text}", level="error"))
+                raw = ev.get("message") or item.get("message") or ev.get("error") or line
+                if isinstance(raw, dict):  # turn.failed: {"error": {"message": ...}}
+                    raw = raw.get("message") or json.dumps(raw, ensure_ascii=False)
+                text = str(raw)[:1000]
+                if text != error_text:  # error 와 turn.failed 가 같은 내용을 연달아 보내는 경우 한 번만 기록
+                    await emit(on_event, RunnerEvent("log", f"Codex 오류: {text}", level="error"))
+                error_text = text
 
         proc = await run_streaming(
             cmd,
