@@ -1,12 +1,46 @@
+# ── 실행 데이터 ─────────────────────────────────────────
+# 파이프라인 실행 상태·로그·회차별 산출물 (RUNS_DIR 기본 위치)
+runs/
+
+# ── 환경 변수·비밀 정보 ─────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── Python (backend) ───────────────────────────────────
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ── Node / Vite (frontend) ─────────────────────────────
 node_modules/
 dist/
-runs/
-.env
-.env.local
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-.DS_Store
 *.tsbuildinfo
-.ruff_cache/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ── 로그 ───────────────────────────────────────────────
+*.log
+
+# ── 에디터·OS ──────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+
+# ── Claude Code 개인 설정 (공유 설정 .claude/settings.json 은 커밋) ──
+.claude/settings.local.json
