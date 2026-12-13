@@ -12,7 +12,8 @@ JSON 설정으로 정의한 개발 파이프라인(요구사항 분석 → 설�
 | 백엔드 API (`/api/pipeline/config`, `/api/runs`, SSE, 산출물 조회, `/api/runners`) | 완료 |
 | 실행기 (Mock / Claude Code / Codex) | 완료 |
 | 요구사항 분석 에이전트 (`prompts/01_analysis.md`) | 완료 |
-| 설계·개발·검수·검증·PR 에이전트 | 예정 (프롬프트가 없는 단계에서 실행이 정상 종료됨) |
+| 설계 에이전트 (`prompts/02_design.md`, PRD 입력 · 요구사항 누락 점검) | 완료 — 실행은 개발 단계 직전에서 종료 |
+| 개발·검수·검증·PR 에이전트 | 예정 (프롬프트가 없는 단계에서 실행이 정상 종료됨) |
 | 게이트 판정(command_check / llm_review / hybrid) 및 루프백 | 예정 |
 
 ## 실행 방법
@@ -39,7 +40,9 @@ npm run dev                       # 백엔드 없이 브라우저 내 Mock 서�
 cd backend
 .venv/bin/python -m app.cli runners                 # 실행기 설치 여부
 .venv/bin/python -m app.cli run-stage analysis \
-  --task "작업 요청" --repo /path/to/repo --runner claude_code --show
+  --task "작업 요청" --repo /path/to/repo --runner claude_code --run-id my_run --show
+.venv/bin/python -m app.cli run-stage design \
+  --task "작업 요청" --repo /path/to/repo --runner claude_code --run-id my_run --show   # 같은 run 의 PRD 를 입력으로 사용
 ```
 
 ## 테스트·검사

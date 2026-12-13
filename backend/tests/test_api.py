@@ -73,7 +73,7 @@ def test_start_run_rejects_unknown_runner(client, env):
     assert r.status_code == 422
 
 
-def test_start_run_executes_analysis_and_stops_at_unimplemented(client, env):
+def test_start_run_executes_analysis_and_design_then_stops_before_dev(client, env):
     runs, _, repo = env
     r = client.post(
         "/api/runs",
@@ -91,13 +91,23 @@ def test_start_run_executes_analysis_and_stops_at_unimplemented(client, env):
     assert state["status"] == "COMPLETED"
     assert state["task_prompt"] == TASK.strip()
     assert state["stage_states"]["analysis"] == {"status": "COMPLETED", "attempts": 1, "reject_count": 0}
-    assert state["stage_states"]["design"]["status"] == "PENDING"  # 02_design.md 미구현
+    assert state["stage_states"]["design"] == {"status": "COMPLETED", "attempts": 1, "reject_count": 0}
+    assert state["stage_states"]["dev"]["status"] == "PENDING"  # 03_dev.md 미구현 → 개발 직전에서 종료
     pm = next(a for a in state["agents"] if a["role"] == "PM-Architect")
-    assert pm["status"] == "IDLE" and pm["runner"] == "mock"
+    assert pm["status"] == "IDLE" and pm["runner"] == "mock" and pm["current_task"] == "설계 완료"
 
     arts = client.get(f"/api/runs/{run_id}/artifacts/analysis").json()
     assert len(arts["versions"]) == 1 and arts["versions"][0]["content"].startswith("# 요구사항 정의서")
-    assert client.get(f"/api/runs/{run_id}/artifacts/design").json()["versions"] == []
+    prd = arts["versions"][0]["content"]
+    design = client.get(f"/api/runs/{run_id}/artifacts/design").json()["versions"]
+    assert len(design) == 1 and design[0]["content"].startswith("# 설계서")
+    assert "FR-1" in design[0]["content"] and "FR-2" in design[0]["content"]
+    # 설계 프롬프트에 PRD 본문이 그대로 주입된다
+    design_prompt = (runs / run_id / "artifacts" / "design" / "attempt_1" / "prompt.md").read_text(encoding="utf-8")
+    assert prd in design_prompt and '<artifact stage="analysis"' in design_prompt
+    assert client.get(f"/api/runs/{run_id}/artifacts/dev").json()["versions"] == []
+    logs = (runs / run_id / "logs.jsonl").read_text(encoding="utf-8")
+    assert "언급되지 않은 항목" not in logs and "'개발' 단계 에이전트" in logs
     assert client.get(f"/api/runs/{run_id}/artifacts/nope").status_code == 404
 
     saved = json.loads((runs / run_id / "request.json").read_text(encoding="utf-8"))

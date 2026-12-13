@@ -15,6 +15,7 @@ from .prompting import render_stage_prompt
 from .runner import AgentRunner, EventCallback, RunnerError, RunnerEvent, StageContext, emit, get_runner
 
 _FENCE = re.compile(r"^\s*```[\w-]*\n(?P<body>.*)\n```\s*$", re.S)
+_REQ_ID = re.compile(r"\bFR-\d+\b")
 
 
 def normalize_content(content: str) -> str:
@@ -30,6 +31,16 @@ def check_artifact(stage: StageConfig, content: str) -> None:
         raise RunnerError(f"{stage.name}: 실행기가 빈 산출물을 반환했습니다.")
     if stage.artifact.format == "markdown" and not re.search(r"^#{1,3} ", content, re.M):
         raise RunnerError(f"{stage.name}: Markdown 산출물에 제목(#)이 없습니다. 응답 형식을 확인하세요.")
+
+
+def missing_requirement_ids(content: str, upstream: dict[str, ArtifactVersion] | None) -> list[str]:
+    """요구사항 분석 산출물(PRD)의 FR-n 중 content 에 한 번도 언급되지 않은 ID 목록."""
+    prd = (upstream or {}).get("analysis")
+    if prd is None:
+        return []
+    required = dict.fromkeys(_REQ_ID.findall(prd.content))  # 순서 유지 + 중복 제거
+    mentioned = set(_REQ_ID.findall(content))
+    return [rid for rid in required if rid not in mentioned]
 
 
 async def execute_stage(
@@ -50,6 +61,7 @@ async def execute_stage(
         raise RunnerError(f"repo_path 가 디렉터리가 아닙니다: {repo_path}")
 
     feedback = list(feedback or [])
+    upstream = dict(upstream or {})
     attempt = store.next_attempt(run_id, stage.id)
     previous = store.latest(run_id, stage.id)
     prompt = render_stage_prompt(
@@ -75,6 +87,7 @@ async def execute_stage(
         work_dir=work_dir,
         feedback=feedback,
         previous_artifact=previous,
+        upstream=upstream,
     )
     await emit(on_event, RunnerEvent("log", f"[{stage.name}] {attempt}차 시도 시작 · runner={runner.name}"))
     if feedback:
@@ -88,6 +101,18 @@ async def execute_stage(
         # 실패한 회차도 프롬프트는 남겨 원인 분석이 가능하게 한다 (meta.json 이 없으므로 회차로 집계되지 않음).
         (work_dir / "prompt.md").write_text(prompt, encoding="utf-8")
         raise
+
+    if stage.artifact.format == "markdown" and stage.id != "analysis":
+        missing = missing_requirement_ids(content, upstream)
+        if missing:
+            await emit(
+                on_event,
+                RunnerEvent(
+                    "log",
+                    f"[{stage.name}] PRD 요구사항 중 산출물에 언급되지 않은 항목: {', '.join(missing)}",
+                    level="warn",
+                ),
+            )
 
     version = ArtifactVersion(
         stage_id=stage.id,

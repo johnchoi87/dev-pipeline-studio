@@ -47,6 +47,8 @@ class StageContext:
     """실행기가 임시 파일(예: codex 의 마지막 메시지)을 둘 수 있는 회차 전용 디렉터리."""
     feedback: list[LoopbackEvent] = field(default_factory=list)
     previous_artifact: ArtifactVersion | None = None
+    upstream: dict[str, ArtifactVersion] = field(default_factory=dict)
+    """앞 단계들의 최신 산출물 (stage_id → 버전). 프롬프트에도 이미 포함되어 있다."""
 
 
 @dataclass

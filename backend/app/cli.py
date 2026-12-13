@@ -62,7 +62,12 @@ async def _cmd_run_stage(args: argparse.Namespace) -> int:
         )
         for i, text in enumerate(args.feedback or [], start=1)
     ]
-    print(f"run_id={run_id} · stage={stage.id} · runner={runner} · repo={Path(args.repo).resolve()}\n", flush=True)
+    # 같은 run 의 앞 단계 최신 산출물을 입력으로 넘긴다 (예: 설계 ← 요구사항 분석 PRD)
+    upstream = {
+        s.id: v for s in cfg.sorted_stages() if s.order < stage.order and (v := store.latest(run_id, s.id)) is not None
+    }
+    print(f"run_id={run_id} · stage={stage.id} · runner={runner} · repo={Path(args.repo).resolve()}", flush=True)
+    print(f"입력 산출물: {', '.join(f'{k} v{v.attempt}' for k, v in upstream.items()) or '없음'}\n", flush=True)
     version = await execute_stage(
         run_id=run_id,
         stage=stage,
@@ -71,6 +76,7 @@ async def _cmd_run_stage(args: argparse.Namespace) -> int:
         runner_name=runner,
         store=store,
         feedback=feedback,
+        upstream=upstream,
         on_event=_print_event,
     )
     out = store.attempt_dir(run_id, stage.id, version.attempt)
@@ -90,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--task", required=True, help="작업 요청 (task_prompt)")
     p.add_argument("--repo", required=True, help="대상 저장소 경로 (repo_path)")
     p.add_argument("--runner", choices=RUNNER_TYPES, default="mock", help="실행 요청 runner (단계 지정값이 우선)")
-    p.add_argument("--run-id", help="기존 run 에 이어서 다음 회차로 실행")
+    p.add_argument("--run-id", help="기존 run 에 이어서 실행 (앞 단계 산출물을 입력으로 사용, 같은 단계는 다음 회차)")
     p.add_argument("--feedback", action="append", help="주입할 반려 피드백 (여러 번 지정 가능)")
     p.add_argument("--show", action="store_true", help="산출물 본문 출력")
     args = parser.parse_args(argv)

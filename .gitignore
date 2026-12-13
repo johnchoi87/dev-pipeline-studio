@@ -8,7 +8,7 @@ runs/
 !.env.example
 
 # ── Python (backend) ───────────────────────────────────
-.venv/
+.venv
 venv/
 __pycache__/
 *.py[cod]
@@ -21,7 +21,7 @@ __pycache__/
 htmlcov/
 
 # ── Node / Vite (frontend) ─────────────────────────────
-node_modules/
+node_modules
 dist/
 *.tsbuildinfo
 .vite/
@@ -41,6 +41,9 @@ Thumbs.db
 !.vscode/extensions.json
 *.swp
 *~
+
+# ── Claude Code worktree (기능 브랜치 작업 공간) ──
+.claude/worktrees/
 
 # ── Claude Code 개인 설정 (공유 설정 .claude/settings.json 은 커밋) ──
 .claude/settings.local.json
