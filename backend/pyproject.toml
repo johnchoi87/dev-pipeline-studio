@@ -1,0 +1,23 @@
+[project]
+name = "devagent-orchestrator-backend"
+version = "0.1.0"
+description = "DevAgent Orchestrator backend (Step 1 MVP)"
+requires-python = ">=3.11"
+# 의존성: requirements.txt / requirements-dev.txt
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# 가짜 CLI 출력용 JSON 문자열은 한 줄로 두는 편이 읽기 쉽다
+"tests/*" = ["E501"]

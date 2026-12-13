@@ -1,0 +1,130 @@
+"""에이전트 실행기 공통 인터페이스 및 팩토리 (SPEC.md FR-5).
+
+엔진·단계 실행기는 AgentRunner 만 호출하며, 어떤 실행기(mock / claude_code / codex)가
+동작 중인지 알 필요가 없다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import shutil
+from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from ..models.pipeline import RunnerType, StageConfig
+from ..models.state import ArtifactVersion, LoopbackEvent
+
+
+@dataclass
+class RunnerEvent:
+    """실행 중 실시간으로 올라오는 이벤트. 엔진이 log_appended / 에이전트 카드 갱신으로 변환한다."""
+
+    kind: Literal["log", "tool"]
+    message: str
+    tool: str | None = None
+    level: Literal["info", "warn", "error"] = "info"
+
+
+EventCallback = Callable[[RunnerEvent], Awaitable[None] | None]
+
+
+@dataclass
+class StageContext:
+    """실행기 입력 계약."""
+
+    run_id: str
+    stage: StageConfig
+    attempt: int
+    task_prompt: str
+    repo_path: Path
+    prompt: str
+    """렌더링이 끝난 최종 프롬프트 (작업 요청·피드백·직전 산출물 포함)."""
+    work_dir: Path
+    """실행기가 임시 파일(예: codex 의 마지막 메시지)을 둘 수 있는 회차 전용 디렉터리."""
+    feedback: list[LoopbackEvent] = field(default_factory=list)
+    previous_artifact: ArtifactVersion | None = None
+
+
+@dataclass
+class RunnerResult:
+    """실행기 출력 계약."""
+
+    content: str
+    exit_code: int = 0
+    meta: dict[str, Any] = field(default_factory=dict)
+
+
+class RunnerError(RuntimeError):
+    """실행 실패 (CLI 미설치, 비정상 종료, 빈 응답 등). 게이트 반려(REJECTED)와 구분된다."""
+
+
+class RunnerTimeout(RunnerError):
+    """단계 timeout_sec 초과."""
+
+
+class AgentRunner(ABC):
+    name: RunnerType
+
+    @abstractmethod
+    async def run(self, ctx: StageContext, on_event: EventCallback | None = None) -> RunnerResult: ...
+
+
+async def emit(on_event: EventCallback | None, event: RunnerEvent) -> None:
+    if on_event is None:
+        return
+    res = on_event(event)
+    if inspect.isawaitable(res):
+        await res
+
+
+def resolve_runner(stage: StageConfig, requested: RunnerType) -> RunnerType:
+    """선택 우선순위: 단계 지정 > 실행 요청 (SPEC FR-5)."""
+    return stage.runner or requested
+
+
+def get_runner(name: RunnerType) -> AgentRunner:
+    # 순환 import 방지를 위해 지연 import
+    if name == "mock":
+        from .runners.mock_runner import MockRunner
+
+        return MockRunner()
+    if name == "claude_code":
+        from .runners.claude_code_runner import ClaudeCodeRunner
+
+        return ClaudeCodeRunner()
+    if name == "codex":
+        from .runners.codex_runner import CodexRunner
+
+        return CodexRunner()
+    raise ValueError(f"알 수 없는 runner: {name}")
+
+
+RUNNER_EXECUTABLES: dict[str, str] = {"claude_code": "claude", "codex": "codex"}
+RUNNER_LABELS: dict[str, str] = {"mock": "Mock", "claude_code": "Claude Code", "codex": "Codex"}
+
+
+async def _version_of(exe: str) -> str | None:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            exe, "--version", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
+        return out.decode(errors="replace").strip().splitlines()[0] if out else None
+    except (TimeoutError, OSError, IndexError):
+        return None
+
+
+async def detect_runners() -> list[dict[str, Any]]:
+    """GET /api/runners 응답: 실행기별 설치 여부와 버전."""
+    result: list[dict[str, Any]] = [
+        {"id": "mock", "label": RUNNER_LABELS["mock"], "available": True, "version": "내장 시나리오"}
+    ]
+    for rid, exe in RUNNER_EXECUTABLES.items():
+        path = shutil.which(exe)
+        version = await _version_of(path) if path else None
+        result.append({"id": rid, "label": RUNNER_LABELS[rid], "available": bool(path), "version": version})
+    return result

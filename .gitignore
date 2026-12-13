@@ -1,0 +1,12 @@
+node_modules/
+dist/
+runs/
+.env
+.env.local
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.DS_Store
+*.tsbuildinfo
+.ruff_cache/
