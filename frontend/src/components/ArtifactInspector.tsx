@@ -92,6 +92,14 @@ export function ArtifactInspector({ run, stage }: Props) {
                 )}
               </div>
               <FeedbackSummary version={current} run={run} />
+              {current.notes && (
+                <details open className="rounded-lg border border-slate-200">
+                  <summary className="cursor-pointer px-3 py-2 text-xs font-bold text-slate-900">에이전트 작업 보고</summary>
+                  <div className="md-body max-h-[320px] overflow-auto border-t border-slate-200 p-4">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{current.notes}</ReactMarkdown>
+                  </div>
+                </details>
+              )}
               <ArtifactBody format={current.format} content={current.content} />
             </>
           )}

@@ -6,6 +6,7 @@
 import { validatePipelineConfig, sortedStages } from '../lib/validateConfig';
 import {
   RUNNER_LABELS,
+  resolveRunner,
   type AgentState,
   type ArtifactVersion,
   type LogLine,
@@ -60,11 +61,36 @@ function makeBranchName(task: string) {
   return `feature/${slug || `task-${seq}`}`;
 }
 
+/** 파일을 수정하는 단계의 작업 보고 (실제 백엔드에서는 실행기의 최종 응답) */
+function devReport(attempt: number, fb: LoopbackEvent[]): string {
+  const applied = fb.length
+    ? `\n## 6. 반려 피드백 반영 내역\n${fb.map((f) => `- Loop #${f.loop_index} (${f.from_stage_name}): ${f.reason} → 수정 완료`).join('\n')}\n`
+    : '';
+  return `# 개발 작업 보고
+
+## 1. 구현 요약
+설계서의 구현 작업을 순서대로 반영했다 (${attempt}차, Mock).
+
+## 2. 변경 파일
+| 파일 | 구분 | 내용 |
+| --- | --- | --- |
+| auth/token_store.py | 수정 | 리프레시 토큰 암호화 저장 |
+| tests/test_token_store.py | 신규 | 만료·암호화 테스트 |
+
+## 3. 작업 체크리스트
+- [x] T-1. 토큰 암호화 (관련: FR-1)
+- [x] T-2. 만료 예외 처리 (관련: FR-2)
+
+## 4. 테스트
+- (Mock) 실행하지 않음 — 검증 단계에서 실행
+${applied}`;
+}
+
 function buildAgents(snapshot: PipelineConfig, runner: RunnerType): AgentState[] {
   const roles: AgentState[] = [];
   for (const st of sortedStages(snapshot)) {
     if (roles.some((a) => a.role === st.agent_role)) continue;
-    roles.push({ role: st.agent_role, status: 'WAITING', current_task: null, active_tool: null, runner: st.runner ?? runner });
+    roles.push({ role: st.agent_role, status: 'WAITING', current_task: null, active_tool: null, runner: resolveRunner(st, runner) });
   }
   return roles;
 }
@@ -147,7 +173,7 @@ async function simulate(run: RunState, virtual: boolean) {
   while (idx < stages.length) {
     const st = stages[idx];
     const ss = run.stage_states[st.id];
-    const runner = st.runner ?? run.runner;
+    const runner = resolveRunner(st, run.runner);
     ss.status = 'RUNNING';
     ss.attempts += 1;
     const attempt = ss.attempts;
@@ -185,6 +211,7 @@ async function simulate(run: RunState, virtual: boolean) {
       runner,
       feedback_applied: clone(fb),
       verdict: st.gate.type === 'auto_pass' ? null : verdict,
+      notes: st.allowed_tools.includes('file_write') ? devReport(attempt, fb) : null,
     };
     const store = artifactStore.get(runId)!;
     (store[st.id] ??= []).push(version);

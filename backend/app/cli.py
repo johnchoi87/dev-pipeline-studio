@@ -19,8 +19,11 @@ from pathlib import Path
 from .config_loader import ConfigValidationError, load_config
 from .models.pipeline import RUNNER_TYPES
 from .models.state import LoopbackEvent
+from .orchestrator.engine import make_branch_name
 from .orchestrator.runner import RunnerError, RunnerEvent, detect_runners, resolve_runner
 from .orchestrator.stage_executor import execute_stage
+from .orchestrator.tool_policy import is_write_stage
+from .orchestrator.workspace import ensure_workspace
 from .storage.artifact_store import ArtifactStore
 
 
@@ -67,7 +70,13 @@ async def _cmd_run_stage(args: argparse.Namespace) -> int:
         s.id: v for s in cfg.sorted_stages() if s.order < stage.order and (v := store.latest(run_id, s.id)) is not None
     }
     print(f"run_id={run_id} · stage={stage.id} · runner={runner} · repo={Path(args.repo).resolve()}", flush=True)
-    print(f"입력 산출물: {', '.join(f'{k} v{v.attempt}' for k, v in upstream.items()) or '없음'}\n", flush=True)
+    print(f"입력 산출물: {', '.join(f'{k} v{v.attempt}' for k, v in upstream.items()) or '없음'}", flush=True)
+    workspace = None
+    if is_write_stage(stage.allowed_tools):
+        branch = args.branch or make_branch_name(args.task)
+        workspace, created = ensure_workspace(Path(args.repo).resolve(), store.root / run_id, branch)
+        print(f"작업 공간 {'생성' if created else '재사용'}: {workspace.path} · 브랜치 {workspace.branch}", flush=True)
+    print(flush=True)
     version = await execute_stage(
         run_id=run_id,
         stage=stage,
@@ -78,10 +87,13 @@ async def _cmd_run_stage(args: argparse.Namespace) -> int:
         feedback=feedback,
         upstream=upstream,
         on_event=_print_event,
+        workspace=workspace,
     )
     out = store.attempt_dir(run_id, stage.id, version.attempt)
     print(f"\n✓ {version.attempt}차 산출물: {out / version.filename}  ({len(version.content)}자)")
     if args.show:
+        if version.notes:
+            print("\n" + "─" * 80 + "\n" + version.notes)
         print("\n" + "─" * 80 + "\n" + version.content)
     return 0
 
@@ -98,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--runner", choices=RUNNER_TYPES, default="mock", help="실행 요청 runner (단계 지정값이 우선)")
     p.add_argument("--run-id", help="기존 run 에 이어서 실행 (앞 단계 산출물을 입력으로 사용, 같은 단계는 다음 회차)")
     p.add_argument("--feedback", action="append", help="주입할 반려 피드백 (여러 번 지정 가능)")
+    p.add_argument("--branch", help="쓰기 단계 작업 공간의 브랜치 이름 (기본: 작업 요청으로 생성)")
     p.add_argument("--show", action="store_true", help="산출물 본문 출력")
     args = parser.parse_args(argv)
 

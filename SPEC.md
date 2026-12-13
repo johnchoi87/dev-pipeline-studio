@@ -84,7 +84,7 @@
   | `mock` (기본값) | `MockRunner` | 사전 정의된 한국어 시나리오 산출물 생성 (review 2회 반려 → 3차 통과) |
   | `claude_code` | `ClaudeCodeRunner` | `claude -p` 헤드리스 실행, `--output-format stream-json` 스트림 파싱 |
   | `codex` | `CodexRunner` | `codex exec` 비대화형 실행, `--json` 이벤트 스트림 파싱, `--output-last-message` 로 최종 응답 수집 |
-* **선택 우선순위:** `StageConfig.runner` (단계 지정) > `POST /api/runs`의 `runner` (실행 지정) > `mock`.
+* **선택 우선순위:** `StageConfig.runner` (단계 지정) > `POST /api/runs`의 `runner` (실행 지정) > `mock`. 단, 실행 지정이 `mock`이면 모든 단계를 `mock`으로 실행한다 (FR-9).
   * 예: 개발(`dev`)은 `codex`, 개발검수(`review`)는 `claude_code`로 지정해 교차 검수 구성 가능.
 * **입력 계약:** 단계 프롬프트(`prompt_template` 렌더링 결과), 작업 요청, 직전 시도 산출물, 누적 반려 피드백 목록, `allowed_tools`, 작업 디렉터리(`repo_path`), 산출물 출력 경로.
 * **출력 계약:** 산출물 본문(지정 경로에 기록된 파일 우선, 없으면 최종 응답 텍스트), 실행 로그 라인(실시간 `log_appended` 이벤트), 종료 코드, 활성 도구 정보(에이전트 카드 표시용).
@@ -103,6 +103,18 @@
 * 설계 단계(`prompts/02_design.md`)는 PRD의 모든 기능 요구사항(FR-n)을 "요구사항 추적표"에 연결해야 한다.
   산출물에 언급되지 않은 FR-n이 있으면 실행 로그에 경고를 남긴다 (반려 판정은 게이트의 몫).
 * 프롬프트 파일이 아직 없는 단계에 도달하면 경고 로그와 함께 실행을 정상 종료한다. 현재는 개발 단계 직전에서 종료된다.
+
+### FR-9. 개발 단계 작업 공간 (git worktree)
+* 파일을 수정하는 단계(`allowed_tools`에 `file_write`)는 사용자의 작업 트리를 직접 수정하지 않는다.
+  첫 쓰기 단계 직전에 대상 저장소 HEAD 를 기준으로 `runs/<run_id>/workspace` 에 git worktree 를 만들고 `branch_name` 브랜치에서 작업한다.
+  같은 이름의 브랜치가 있으면 `-2`, `-3` … 을 붙인다. RunState 에 `workspace_path`, `base_commit` 을 기록한다.
+* 이 때문에 쓰기 단계가 포함된 파이프라인은 **커밋이 있는 git 저장소**만 실행 요청을 받는다 (아니면 400).
+* 단계가 끝나면 오케스트레이터가 변경을 `[DevAgent] <단계> <회차>차 (<run_id>)` 로 커밋하고(`--no-verify`),
+  **기준 커밋 대비 누적 diff** 를 산출물(`changes.diff`)로, 실행기의 최종 응답을 작업 보고(`ArtifactVersion.notes`)로 저장한다.
+  변경이 하나도 없으면 실행 실패로 처리한다.
+* 반려 후 재작업(2차 이상)은 직전 회차 커밋 위에서 이어서 작업한다.
+* 작업 공간과 브랜치는 실행 후에도 남겨 사용자가 확인·병합·push 할 수 있게 한다 (push 는 PR 단계의 몫).
+* 실행 요청의 runner 가 `mock` 이면 단계 지정 runner 보다 우선해 모든 단계를 Mock 으로 실행한다 (LLM 미사용 시험 실행).
 
 ### FR-7. 개발 요청 입력 (Web UI)
 * 상단 **새 개발 요청** 버튼으로 요청 입력 창을 연다.

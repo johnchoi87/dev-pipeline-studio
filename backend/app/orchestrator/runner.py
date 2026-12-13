@@ -84,7 +84,13 @@ async def emit(on_event: EventCallback | None, event: RunnerEvent) -> None:
 
 
 def resolve_runner(stage: StageConfig, requested: RunnerType) -> RunnerType:
-    """선택 우선순위: 단계 지정 > 실행 요청 (SPEC FR-5)."""
+    """선택 우선순위: 단계 지정 > 실행 요청 (SPEC FR-5).
+
+    단, 실행 요청이 mock 이면 모든 단계를 mock 으로 실행한다.
+    Mock 은 "실제 LLM 을 쓰지 않는 시험 실행"이므로 단계 지정(예: 개발=codex)보다 우선한다.
+    """
+    if requested == "mock":
+        return "mock"
     return stage.runner or requested
 
 

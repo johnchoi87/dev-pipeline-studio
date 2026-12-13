@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from ..models.state import ArtifactVersion, LoopbackEvent
 from ..storage.artifact_store import ArtifactStore
 from .prompting import render_stage_prompt
 from .runner import AgentRunner, EventCallback, RunnerError, RunnerEvent, StageContext, emit, get_runner
+from .tool_policy import is_write_stage
+from .workspace import Workspace, changed_files, commit_changes, cumulative_diff
 
 _FENCE = re.compile(r"^\s*```[\w-]*\n(?P<body>.*)\n```\s*$", re.S)
 _REQ_ID = re.compile(r"\bFR-\d+\b")
@@ -29,6 +32,8 @@ def check_artifact(stage: StageConfig, content: str) -> None:
     """형식별 최소 검증. 실패 시 RunnerError (실행 실패로 취급, 반려와 구분)."""
     if not content.strip():
         raise RunnerError(f"{stage.name}: 실행기가 빈 산출물을 반환했습니다.")
+    if stage.artifact.format == "diff" and not content.startswith("diff --git"):
+        raise RunnerError(f"{stage.name}: diff 산출물 형식이 아닙니다.")
     if stage.artifact.format == "markdown" and not re.search(r"^#{1,3} ", content, re.M):
         raise RunnerError(f"{stage.name}: Markdown 산출물에 제목(#)이 없습니다. 응답 형식을 확인하세요.")
 
@@ -55,7 +60,17 @@ async def execute_stage(
     upstream: dict[str, ArtifactVersion] | None = None,
     on_event: EventCallback | None = None,
     runner: AgentRunner | None = None,
+    workspace: Workspace | None = None,
 ) -> ArtifactVersion:
+    """파일을 수정하는 단계는 workspace(대상 저장소의 worktree)에서 실행한다.
+
+    이때 실행기의 최종 응답은 작업 보고(notes)로, 실제 변경(git diff)은 산출물로 저장한다.
+    """
+    writes = is_write_stage(stage.allowed_tools)
+    if writes:
+        if workspace is None:
+            raise RunnerError(f"{stage.name}: 파일을 수정하는 단계는 작업 공간(git worktree)이 필요합니다.")
+        repo_path = workspace.path
     repo_path = repo_path.expanduser().resolve()
     if not repo_path.is_dir():
         raise RunnerError(f"repo_path 가 디렉터리가 아닙니다: {repo_path}")
@@ -95,7 +110,23 @@ async def execute_stage(
 
     try:
         result = await runner.run(ctx, on_event)
-        content = normalize_content(result.content)
+        notes: str | None = None
+        if writes:
+            assert workspace is not None
+            notes = normalize_content(result.content) if result.content.strip() else None
+            commit = await asyncio.to_thread(
+                commit_changes, workspace, f"[DevAgent] {stage.name} {attempt}차 ({run_id})"
+            )
+            if commit is None:
+                raise RunnerError(f"{stage.name}: 실행기가 파일을 하나도 변경하지 않았습니다.")
+            content = await asyncio.to_thread(cumulative_diff, workspace)
+            files = await asyncio.to_thread(changed_files, workspace)
+            await emit(
+                on_event,
+                RunnerEvent("log", f"[{stage.name}] 변경 커밋 {commit[:8]} · 누적 변경 파일 {len(files)}개"),
+            )
+        else:
+            content = normalize_content(result.content)
         check_artifact(stage, content)
     except RunnerError:
         # 실패한 회차도 프롬프트는 남겨 원인 분석이 가능하게 한다 (meta.json 이 없으므로 회차로 집계되지 않음).
@@ -123,6 +154,7 @@ async def execute_stage(
         runner=runner.name,
         feedback_applied=feedback,
         verdict=None,
+        notes=notes,
     )
     path = store.save(run_id, version, prompt=prompt)
     await emit(on_event, RunnerEvent("log", f"[{stage.name}] 산출물 저장: {path}"))

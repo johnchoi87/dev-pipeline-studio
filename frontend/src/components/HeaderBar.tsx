@@ -103,9 +103,13 @@ export function HeaderBar({ runs, selectedRunId, onSelectRun, run, config, mockM
         </div>
         <div className="flex flex-col gap-0.5">
           <span className="text-xs text-slate-500">브랜치</span>
-          <span className="inline-flex items-center gap-1 font-mono text-[13px]">
+          <span
+            className="inline-flex items-center gap-1 font-mono text-[13px]"
+            title={run?.workspace_path ? `작업 공간: ${run.workspace_path}\n기준 커밋: ${run.base_commit ?? '-'}` : undefined}
+          >
             <GitBranch className="size-3.5" aria-hidden />
             {run?.branch_name ?? '-'}
+            {run?.base_commit && <span className="text-slate-500">← {run.base_commit.slice(0, 7)}</span>}
           </span>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import stat
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -24,6 +25,26 @@ def repo(tmp_path):
     d = tmp_path / "repo"
     d.mkdir()
     (d / "README.md").write_text("# sample\n", encoding="utf-8")
+    return d
+
+
+GIT_ID = ["-c", "user.name=test", "-c", "user.email=test@localhost"]
+
+
+def run_git(cwd, *args):
+    return subprocess.run(["git", *GIT_ID, *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def git_repo(tmp_path):
+    """커밋이 하나 있는 대상 저장소 (개발 단계 작업 공간 생성용)."""
+    d = tmp_path / "gitrepo"
+    d.mkdir()
+    (d / "README.md").write_text("# sample\n", encoding="utf-8")
+    (d / "app.py").write_text("def hello():\n    return 'hi'\n", encoding="utf-8")
+    run_git(d, "init", "-q", "-b", "main")
+    run_git(d, "add", "-A")
+    run_git(d, "commit", "-q", "-m", "init")
     return d
 
 
