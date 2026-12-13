@@ -9,6 +9,7 @@ from sse_starlette.sse import EventSourceResponse
 from ..config_loader import ConfigValidationError
 from ..models.state import RunState, RunSummary, StartRunRequest
 from ..orchestrator.engine import RunManager, RunRequestError
+from ..orchestrator.intake import IntakeNotFound, transcript_markdown
 from ..orchestrator.runner import detect_runners
 
 router = APIRouter(prefix="/api", tags=["runs"])
@@ -34,12 +35,24 @@ async def list_runners() -> list[dict[str, Any]]:
 
 @router.post("/runs", status_code=201)
 async def start_run(request: Request, body: StartRunRequest) -> dict[str, str]:
+    intakes = request.app.state.intake_manager
+    notes: str | None = None
+    if body.intake_id:
+        try:
+            session = intakes.get(body.intake_id)
+        except IntakeNotFound:
+            raise HTTPException(status_code=400, detail=f"요건 정리 세션 '{body.intake_id}' 이 없습니다.") from None
+        if session.status != "ACTIVE":
+            raise HTTPException(status_code=400, detail="이미 실행에 사용한 요건 정리 세션입니다.")
+        notes = transcript_markdown(session)
     try:
-        state = await _manager(request).start(body)
+        state = await _manager(request).start(body, intake_notes=notes)
     except RunRequestError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ConfigValidationError as exc:
         raise HTTPException(status_code=400, detail=["파이프라인 설정 오류", *exc.errors]) from None
+    if body.intake_id:
+        intakes.mark_used(body.intake_id, state.run_id)
     return {"run_id": state.run_id}
 
 

@@ -72,6 +72,7 @@ def render_stage_prompt(
     feedback: list[LoopbackEvent],
     previous_artifact: ArtifactVersion | None,
     upstream: dict[str, ArtifactVersion] | None = None,
+    intake_notes: str | None = None,
 ) -> str:
     values = {
         "task_prompt": task_prompt.strip(),
@@ -84,6 +85,11 @@ def render_stage_prompt(
         "feedback_section": feedback_section(feedback),
         "previous_artifact_section": previous_artifact_section(previous_artifact),
         "upstream_artifacts_section": upstream_section(upstream),
+        "intake_section": (
+            f"<intake_dialogue>\n{_truncate(intake_notes.strip())}\n</intake_dialogue>"
+            if intake_notes and intake_notes.strip()
+            else "(없음 — 사용자가 요청을 직접 입력했습니다.)"
+        ),
     }
     template = load_template(stage)
     return re.sub(r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1), m.group(0)), template)

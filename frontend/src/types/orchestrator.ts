@@ -95,6 +95,7 @@ export interface RunState {
   /** 파일을 수정하는 단계용 작업 공간 (대상 저장소의 git worktree). 첫 쓰기 단계 직전에 생성 */
   workspace_path?: string | null;
   base_commit?: string | null;
+  intake_id?: string | null;
 }
 
 export interface ArtifactVersion {
@@ -140,6 +141,52 @@ export interface StartRunRequest {
   branch_name?: string;
   /** 요청 본문을 파일에서 불러온 경우 원본 파일명 (추적용) */
   task_source_filename?: string;
+  /** 대화형 요건 정리에서 확정한 요청이면 그 세션 ID (질의응답 기록이 분석 단계에 전달됨) */
+  intake_id?: string;
+}
+
+// ── 대화형 요건 정리 (backend app/models/intake.py) ──────────
+export interface IntakeQuestion {
+  text: string;
+  options: string[];
+  recommended: string | null;
+}
+
+export interface IntakeMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  questions: IntakeQuestion[];
+  created_at: string;
+  meta: { runner?: RunnerType; tools_used?: number; duration_ms?: number; parse_error?: boolean; mode?: string; draft_edited?: boolean };
+}
+
+export interface IntakeSession {
+  intake_id: string;
+  repo_path: string;
+  runner: RunnerType;
+  initial_request: string;
+  status: 'ACTIVE' | 'USED';
+  messages: IntakeMessage[];
+  draft: string;
+  open_items: string[];
+  repo_findings: string[];
+  ready: boolean;
+  run_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StartIntakeRequest {
+  request: string;
+  repo_path: string;
+  runner: RunnerType;
+}
+
+/** 정리된 요건 + 미정 사항 = 실행에 넘길 개발 요청 (backend final_task_prompt 와 동일) */
+export function intakeTaskPrompt(draft: string, openItems: string[], fallback = ''): string {
+  let body = draft.trim() || fallback.trim();
+  if (openItems.length) body += '\n\n## 미정 사항\n' + openItems.map((x) => `- ${x}`).join('\n');
+  return body + '\n';
 }
 
 export interface RunSummary {

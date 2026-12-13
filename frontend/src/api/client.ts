@@ -1,12 +1,15 @@
 import type {
+  IntakeSession,
   PipelineConfig,
   RunState,
   RunSummary,
   RunnerInfo,
   StageArtifacts,
+  StartIntakeRequest,
   StartRunRequest,
   StreamEvent,
 } from '../types/orchestrator';
+import { mockIntake } from './mockIntake';
 import { mockServer } from './mockServer';
 
 /** VITE_USE_MOCK=false 일 때만 실제 백엔드(/api → :8000)를 호출한다. */
@@ -20,6 +23,10 @@ export interface OrchestratorApi {
   getRun(runId: string): Promise<RunState>;
   startRun(req: StartRunRequest): Promise<{ run_id: string }>;
   getArtifacts(runId: string, stageId: string): Promise<StageArtifacts>;
+  /** 대화형 요건 정리: 각 호출은 에이전트 응답이 나올 때까지 기다린다 (실제 실행기는 수십 초 걸릴 수 있음). */
+  startIntake(req: StartIntakeRequest): Promise<IntakeSession>;
+  replyIntake(intakeId: string, text: string, draft?: string): Promise<IntakeSession>;
+  wrapUpIntake(intakeId: string, draft?: string): Promise<IntakeSession>;
   /** SSE 구독. 반환값은 구독 해제 함수. */
   subscribe(runId: string, listener: (ev: StreamEvent) => void, onConnection?: (ok: boolean) => void): () => void;
 }
@@ -56,6 +63,11 @@ const httpApi: OrchestratorApi = {
   startRun: (req) => request('/runs', { method: 'POST', body: JSON.stringify(req) }),
   getArtifacts: (runId, stageId) =>
     request(`/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(stageId)}`),
+  startIntake: (req) => request('/intake', { method: 'POST', body: JSON.stringify(req) }),
+  replyIntake: (id, text, draft) =>
+    request(`/intake/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify({ text, draft }) }),
+  wrapUpIntake: (id, draft) =>
+    request(`/intake/${encodeURIComponent(id)}/wrap-up`, { method: 'POST', body: JSON.stringify({ draft }) }),
   subscribe(runId, listener, onConnection) {
     const es = new EventSource(`/api/runs/${encodeURIComponent(runId)}/stream`);
     const handle = (type: StreamEvent['type']) => (e: MessageEvent) => {
@@ -79,6 +91,9 @@ const mockApi: OrchestratorApi = {
   getRun: (id) => mockServer.getRun(id),
   startRun: (req) => mockServer.startRun(req),
   getArtifacts: (id, stage) => mockServer.getArtifacts(id, stage),
+  startIntake: (req) => mockIntake.start(req),
+  replyIntake: (id, text, draft) => mockIntake.reply(id, text, draft),
+  wrapUpIntake: (id, draft) => mockIntake.wrapUp(id, draft),
   subscribe(runId, listener, onConnection) {
     onConnection?.(true);
     return mockServer.subscribe(runId, listener);

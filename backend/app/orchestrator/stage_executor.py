@@ -61,6 +61,7 @@ async def execute_stage(
     on_event: EventCallback | None = None,
     runner: AgentRunner | None = None,
     workspace: Workspace | None = None,
+    intake_notes: str | None = None,
 ) -> ArtifactVersion:
     """파일을 수정하는 단계는 workspace(대상 저장소의 worktree)에서 실행한다.
 
@@ -87,6 +88,7 @@ async def execute_stage(
         feedback=feedback,
         previous_artifact=previous,
         upstream=upstream,
+        intake_notes=intake_notes,
     )
     work_dir = store.attempt_dir(run_id, stage.id, attempt)
     work_dir.mkdir(parents=True, exist_ok=True)

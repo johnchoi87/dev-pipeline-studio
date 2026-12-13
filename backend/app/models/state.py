@@ -78,6 +78,8 @@ class RunState(BaseModel):
     workspace_path: str | None = None
     """파일을 수정하는 단계용 작업 공간 (대상 저장소의 git worktree). 첫 쓰기 단계 직전에 생성."""
     base_commit: str | None = None
+    intake_id: str | None = None
+    """대화형 요건 정리로 요청을 만든 경우 그 세션 ID (질의응답 기록은 runs/<run_id>/intake.md)."""
 
 
 class LogLine(BaseModel):
@@ -99,6 +101,8 @@ class StartRunRequest(BaseModel):
     branch_name: str | None = None
     task_source_filename: str | None = Field(default=None, max_length=255)
     """요청 본문을 파일에서 불러온 경우 원본 파일명 (추적용)."""
+    intake_id: str | None = None
+    """대화형 요건 정리 세션에서 확정한 요청이면 그 세션 ID. 질의응답 기록이 분석 단계에 전달된다."""
 
 
 class RunSummary(BaseModel):

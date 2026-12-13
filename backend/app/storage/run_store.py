@@ -3,6 +3,7 @@
 runs/<run_id>/run.json      ← RunState 스냅샷 (상태 변경 시마다 원자적 갱신)
 runs/<run_id>/request.json  ← 사용자가 제출한 원본 개발 요청
 runs/<run_id>/logs.jsonl    ← 실행 로그
+runs/<run_id>/intake.md     ← 대화형 요건 정리 질의응답 기록 (있을 때만)
 
 SPEC 의 SQLite(storage/db.py) 로 교체할 때 이 클래스의 인터페이스를 유지한다.
 """
@@ -26,6 +27,15 @@ class RunStore:
         d = self.run_dir(run_id)
         d.mkdir(parents=True, exist_ok=True)
         (d / "request.json").write_text(req.model_dump_json(indent=2), encoding="utf-8")
+
+    def save_intake_notes(self, run_id: str, notes: str) -> None:
+        d = self.run_dir(run_id)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "intake.md").write_text(notes, encoding="utf-8")
+
+    def load_intake_notes(self, run_id: str) -> str | None:
+        p = self.run_dir(run_id) / "intake.md"
+        return p.read_text(encoding="utf-8") if p.exists() else None
 
     def save_state(self, state: RunState) -> None:
         d = self.run_dir(state.run_id)

@@ -20,6 +20,7 @@ import {
   type StartRunRequest,
   type StreamEvent,
 } from '../types/orchestrator';
+import { mockIntake } from './mockIntake';
 import { buildArtifactContent, DEFAULT_PIPELINE_CONFIG, MOCK_REJECTION_REASONS } from './mockData';
 
 const CONFIG_KEY = 'dps.mock.pipelineConfig';
@@ -332,7 +333,12 @@ export const mockServer = {
     await seedReady;
     if (!req.task_prompt.trim()) throw new Error('개발 요청 내용이 비어 있습니다.');
     if (!req.repo_path.trim().startsWith('/')) throw new Error(`repo_path 는 절대 경로여야 합니다: ${req.repo_path}`);
+    if (req.intake_id) mockIntake.assertUsable(req.intake_id);
     const run = createRun(req, new Date());
+    if (req.intake_id) {
+      mockIntake.markUsed(req.intake_id, run.run_id);
+      run.intake_id = req.intake_id;
+    }
     void simulate(run, false);
     return { run_id: run.run_id };
   },

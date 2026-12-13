@@ -52,6 +52,22 @@ def make_branch_name(task: str) -> str:
     return f"feature/{slug}" if slug else f"feature/task-{datetime.now():%Y%m%d-%H%M%S}"
 
 
+def check_repo_path(raw: str) -> Path:
+    repo = Path(raw).expanduser()
+    if not repo.is_absolute():
+        raise RunRequestError(f"repo_path 는 절대 경로여야 합니다: {raw}")
+    if not repo.is_dir():
+        raise RunRequestError(f"repo_path 디렉터리가 존재하지 않습니다: {repo}")
+    return repo.resolve()
+
+
+def check_runners_installed(runners: set[str]) -> None:
+    missing = [r for r in runners if r in RUNNER_EXECUTABLES and not shutil.which(RUNNER_EXECUTABLES[r])]
+    if missing:
+        names = ", ".join(f"{RUNNER_LABELS[m]}({RUNNER_EXECUTABLES[m]})" for m in sorted(missing))
+        raise RunRequestError(f"실행기 CLI 가 설치되어 있지 않습니다: {names}")
+
+
 def stage_is_implemented(stage: StageConfig) -> bool:
     try:
         load_template(stage)
@@ -119,11 +135,7 @@ class RunManager:
         task = req.task_prompt.strip()
         if not task:
             raise RunRequestError("개발 요청 내용이 비어 있습니다.")
-        repo = Path(req.repo_path).expanduser()
-        if not repo.is_absolute():
-            raise RunRequestError(f"repo_path 는 절대 경로여야 합니다: {req.repo_path}")
-        if not repo.is_dir():
-            raise RunRequestError(f"repo_path 디렉터리가 존재하지 않습니다: {repo}")
+        repo = check_repo_path(req.repo_path)
         config = load_config(self.config_path)
         stages = [s for s in config.sorted_stages() if stage_is_implemented(s)]
         # 파일을 수정하는 단계는 git worktree 작업 공간이 필요하다
@@ -132,14 +144,11 @@ class RunManager:
             if problem:
                 raise RunRequestError(f"개발 단계는 git 저장소에서만 실행할 수 있습니다. {problem}")
         # 실제 실행될 단계들이 요구하는 CLI 가 설치되어 있는지 미리 확인
-        needed = {resolve_runner(s, req.runner) for s in stages} | {req.runner}
-        missing = [r for r in needed if r in RUNNER_EXECUTABLES and not shutil.which(RUNNER_EXECUTABLES[r])]
-        if missing:
-            names = ", ".join(f"{RUNNER_LABELS[m]}({RUNNER_EXECUTABLES[m]})" for m in sorted(missing))
-            raise RunRequestError(f"실행기 CLI 가 설치되어 있지 않습니다: {names}")
-        return repo.resolve(), config
+        check_runners_installed({resolve_runner(s, req.runner) for s in stages} | {req.runner})
+        return repo, config
 
-    async def start(self, req: StartRunRequest) -> RunState:
+    async def start(self, req: StartRunRequest, *, intake_notes: str | None = None) -> RunState:
+        """intake_notes: 대화형 요건 정리의 질의응답 기록. 요구사항 분석 프롬프트에 함께 전달한다."""
         repo, config = self.validate_request(req)
         run_id = f"run_{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(2)}"
         agents: list[AgentState] = []
@@ -156,13 +165,18 @@ class RunManager:
             pipeline_snapshot=config,
             stage_states={s.id: StageExecutionState() for s in config.stages},
             agents=agents,
+            intake_id=req.intake_id if intake_notes else None,
         )
         self.runs[run_id] = state
         self.logs[run_id] = []
         self.store.save_request(run_id, req)
+        if intake_notes:
+            self.store.save_intake_notes(run_id, intake_notes)
         self.store.save_state(state)
         src = f" (파일: {req.task_source_filename})" if req.task_source_filename else ""
         self._log(state, None, f"개발 요청 접수{src} · {len(state.task_prompt)}자 · runner={req.runner}")
+        if intake_notes:
+            self._log(state, None, f"요건 정리 대화 기록 첨부 ({state.intake_id}) → 요구사항 분석에 전달")
         self._tasks[run_id] = asyncio.create_task(self._execute(state), name=f"run:{run_id}")
         self._tasks[run_id].add_done_callback(lambda _t, rid=run_id: self._tasks.pop(rid, None))
         return state
@@ -200,6 +214,7 @@ class RunManager:
         repo = Path(state.repo_path)
         upstream: dict[str, ArtifactVersion] = {}
         workspace: Workspace | None = None
+        intake_notes = self.store.load_intake_notes(state.run_id)
         state.status = "RUNNING"
         self._log(state, None, f"파이프라인 실행 시작 · {config.name} · 브랜치 {state.branch_name}")
         self._publish(state)
@@ -218,7 +233,7 @@ class RunManager:
                     workspace = await self._prepare_workspace(state, stage, repo)
                     if workspace is None:
                         return  # 실패 처리 완료
-                version = await self._run_stage(state, stage, repo, upstream, workspace)
+                version = await self._run_stage(state, stage, repo, upstream, workspace, intake_notes)
                 if version is None:
                     return  # 실패 처리 완료
                 upstream[stage.id] = version
@@ -274,6 +289,7 @@ class RunManager:
         repo: Path,
         upstream: dict[str, ArtifactVersion],
         workspace: Workspace | None = None,
+        intake_notes: str | None = None,
     ) -> ArtifactVersion | None:
         ss = state.stage_states[stage.id]
         runner_name = resolve_runner(stage, state.runner)
@@ -305,6 +321,7 @@ class RunManager:
                 upstream=dict(upstream),
                 on_event=on_event,
                 workspace=workspace if is_write_stage(stage.allowed_tools) else None,
+                intake_notes=intake_notes,
             )
         except RunnerError as exc:
             ss.status = "FAILED"
