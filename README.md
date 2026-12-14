@@ -37,7 +37,7 @@ JSON 설정으로 정의한 개발 파이프라인(요구사항 분석 → 설�
 | 실행기 (Mock / Claude Code / Codex) | 완료 |
 | 대화형 요건 정리 (`prompts/00_intake.md`, 질문 ⇄ 답변으로 요청을 다듬은 뒤 실행 · 질의응답 기록을 분석 단계에 전달) | 완료 |
 | 요구사항 분석 에이전트 (`prompts/01_analysis.md`) | 완료 |
-| 설계 에이전트 (`prompts/02_design.md`, PRD 입력 · 요구사항 누락 점검) | 완료 |
+| 설계 에이전트 (`prompts/02_design.md`, PRD 입력 · 요구사항 누락 점검 · 백엔드 변경은 Mermaid 구성도·시퀀스 다이어그램, 화면 변경은 HTML 화면 시안) | 완료 |
 | 개발 에이전트 (`prompts/03_dev.md`, 실행별 git worktree·전용 브랜치에서 코드 수정, diff·작업 보고 저장) | 완료 — 실행은 개발검수 직전에서 종료 |
 | 검수·검증·PR 에이전트 | 예정 (프롬프트가 없는 단계에서 실행이 정상 종료됨) |
 | 게이트 판정(command_check / llm_review / hybrid) 및 루프백 | 예정 |

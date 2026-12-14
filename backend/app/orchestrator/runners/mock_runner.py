@@ -89,6 +89,33 @@ def _generic(ctx: StageContext) -> str:
     return f"# {ctx.stage.name} ({ctx.attempt}차, Mock)\n\n작업: {ctx.task_prompt}\n{_feedback_md(ctx.feedback)}"
 
 
+MOCK_SCREEN = """<style>
+  body { margin: 0; font-family: sans-serif; background: #F4F5F7; color: #1B1F24; }
+  .bar { background: #111418; color: #fff; padding: 14px 24px; font-weight: 700; }
+  .card { margin: 20px 24px; background: #fff; border: 1px solid #E3E6EA; border-radius: 12px; padding: 16px 20px; }
+  .new { outline: 2px dashed #F59E0B; outline-offset: 4px; position: relative; }
+  .tag { position: absolute; top: -12px; right: 0; background: #F59E0B; color: #111418;
+         font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
+  input { height: 34px; width: 320px; border: 1px solid #CBD0D6; border-radius: 8px; padding: 0 10px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; }
+  td, th { text-align: left; padding: 8px; border-top: 1px solid #E3E6EA; }
+</style>
+<div class="bar">DevAgent Orchestrator</div>
+<div class="card">
+  <b>실행 이력</b>
+  <div class="new" style="margin-top: 12px">
+    <span class="tag">신규</span>
+    <input placeholder="run_id 또는 요청 내용 검색"> <select><option>전체 상태</option></select>
+  </div>
+  <table>
+    <tr><th>run_id</th><th>작업</th><th>상태</th></tr>
+    <tr><td>run_20261214_001</td><td>주문 내역 CSV 내보내기</td><td>COMPLETED</td></tr>
+    <tr><td>run_20261214_002</td><td>OAuth 토큰 암호화</td><td>RUNNING</td></tr>
+  </table>
+</div>"""
+"""설계서 Mock 의 화면 시안 예시 (```mockup 블록 본문)."""
+
+
 def _design_doc(ctx: StageContext) -> str:
     prd = ctx.upstream.get("analysis")
     req_ids = list(dict.fromkeys(re.findall(r"\bFR-\d+\b", prd.content))) if prd else []
@@ -119,11 +146,39 @@ PRD의 요구사항을 기존 모듈 구조 안에서 구현한다. 새 의존�
 | --- | --- | --- |
 | (Mock) | 수정 | 실제 실행 시 파일별 변경이 나열된다 |
 
+### 4.1 시스템 구성도
+(Mock) 예시 그림이다. 초록색은 신규, 주황색은 변경 요소.
+
+```mermaid
+flowchart LR
+  ui["대시보드 화면"]:::changed --> api["REST API"]:::changed
+  api --> svc["검색 서비스"]:::new
+  svc --> store[("실행 기록 저장소")]
+  classDef new fill:#E7F6EC,stroke:#1F7A3D,stroke-width:2px
+  classDef changed fill:#FFF4E0,stroke:#B45309,stroke-width:2px
+```
+
+### 4.2 화면 시안
+(Mock) 예시 화면이다. 점선 영역이 새로 생기는 부분 (관련: {", ".join(req_ids[:2]) or "FR-1"}).
+
+```mockup
+{MOCK_SCREEN}
+```
+
 ## 5. 인터페이스·데이터 변경
 없음
 
 ## 6. 처리 흐름
-1. 요청 수신 → 2. 검증 → 3. 처리 → 4. 결과 반환 (오류 시 명시적 예외)
+```mermaid
+sequenceDiagram
+  participant U as 사용자
+  participant A as REST API
+  participant S as 검색 서비스
+  U->>A: 검색 요청
+  A->>S: 조건 검증 후 조회
+  S-->>A: 결과 목록
+  A-->>U: 200 응답 (오류 시 400)
+```
 
 ## 7. 테스트 전략
 | 테스트 | 위치 | 검증 내용 | 관련 요구사항 |

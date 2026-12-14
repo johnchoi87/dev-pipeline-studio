@@ -204,13 +204,65 @@ export function buildArtifactContent(stage: StageConfig, ctx: ContentCtx): strin
 | \`auth/token_store.py\` | 만료 시각 컬럼 저장, 회전 시 검증 로직 추가 |
 | \`auth/crypto.py\` (신규) | Fernet 기반 \`encrypt_token\` / \`decrypt_token\` |
 | \`app/settings.py\` | \`TOKEN_ENC_KEY\` 환경변수 로드 |
+| \`web/src/SessionExpired.tsx\` (신규) | 토큰 만료 시 재로그인 안내 |
+
+### 4.1 시스템 구성도
+초록색은 신규, 주황색은 변경 요소입니다.
+
+\`\`\`mermaid
+flowchart LR
+  web["웹 클라이언트"]:::changed --> api["인증 API /auth/refresh"]:::changed
+  api --> store["TokenStore"]:::changed
+  store --> crypto["crypto.py 암·복호화"]:::new
+  store --> db[("users 테이블")]
+  settings["settings.py TOKEN_ENC_KEY"]:::changed --> crypto
+  classDef new fill:#E7F6EC,stroke:#1F7A3D,stroke-width:2px
+  classDef changed fill:#FFF4E0,stroke:#B45309,stroke-width:2px
+\`\`\`
+
+### 4.2 화면 시안
+리프레시 토큰이 만료되면 보이는 재로그인 안내입니다 (관련: 요구사항 2).
+
+\`\`\`mockup
+<!-- 화면: 세션 만료 안내 -->
+<style>
+  body { margin: 0; font-family: sans-serif; background: #4A4F57; height: 420px; display: flex; align-items: center; justify-content: center; }
+  .box { background: #fff; border-radius: 14px; padding: 24px 28px; width: 420px; position: relative; outline: 2px dashed #F59E0B; outline-offset: 6px; }
+  .tag { position: absolute; top: -14px; right: 0; background: #F59E0B; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
+  h1 { font-size: 18px; margin: 0 0 8px; } p { color: #5F6772; font-size: 14px; line-height: 1.6; margin: 0 0 18px; }
+  .btn { display: inline-block; background: #111418; color: #fff; padding: 10px 16px; border-radius: 8px; font-weight: 700; font-size: 14px; }
+</style>
+<div class="box"><span class="tag">신규</span>
+  <h1>로그인이 만료되었습니다</h1>
+  <p>보안을 위해 14일이 지난 로그인 정보는 다시 확인합니다. 작성 중인 내용은 저장되어 있습니다.</p>
+  <span class="btn">다시 로그인</span>
+</div>
+\`\`\`
 
 ## 예외 계층
+\`\`\`mermaid
+classDiagram
+  TokenError <|-- TokenNotFoundError
+  TokenError <|-- TokenExpiredError
+  TokenError <|-- TokenMismatchError
 \`\`\`
-TokenError
- ├─ TokenNotFoundError
- ├─ TokenExpiredError
- └─ TokenMismatchError
+
+## 처리 흐름
+\`\`\`mermaid
+sequenceDiagram
+  participant C as 웹 클라이언트
+  participant A as 인증 API
+  participant S as TokenStore
+  C->>A: POST /auth/refresh
+  A->>S: rotate(user_id, token)
+  S->>S: 복호화 후 만료 검사
+  alt 만료됨
+    S-->>A: TokenExpiredError
+    A-->>C: 401 (재로그인 안내)
+  else 정상
+    S-->>A: 새 토큰 (암호화 저장)
+    A-->>C: 200
+  end
 \`\`\`
 
 ## 마이그레이션

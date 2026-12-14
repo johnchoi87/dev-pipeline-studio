@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { FileText } from 'lucide-react';
 import { api } from '../api/client';
 import type { ArtifactFormat, ArtifactVersion, RunState, StageConfig } from '../types/orchestrator';
 import { EmptyState, Panel, RunnerBadge, fmtTime } from './ui';
+import { MarkdownView } from './MarkdownView';
 
 interface Props {
   run: RunState | null;
@@ -96,7 +95,7 @@ export function ArtifactInspector({ run, stage }: Props) {
                 <details open className="rounded-lg border border-slate-200">
                   <summary className="cursor-pointer px-3 py-2 text-xs font-bold text-slate-900">에이전트 작업 보고</summary>
                   <div className="md-body max-h-[320px] overflow-auto border-t border-slate-200 p-4">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{current.notes}</ReactMarkdown>
+                    <MarkdownView>{current.notes}</MarkdownView>
                   </div>
                 </details>
               )}
@@ -151,8 +150,8 @@ function ArtifactBody({ format, content }: { format: ArtifactFormat; content: st
   const box = 'max-h-[420px] overflow-auto rounded-lg';
   if (format === 'markdown')
     return (
-      <div className={`${box} md-body border border-slate-200 p-4`}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+      <div className="md-body max-h-[75vh] overflow-auto rounded-lg border border-slate-200 p-4">
+        <MarkdownView>{content}</MarkdownView>
       </div>
     );
   if (format === 'diff')

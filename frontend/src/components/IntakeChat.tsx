@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { Bot, Check, CircleCheck, Loader2, Pencil, Send, Sparkles } from 'lucide-react';
 import type { IntakeMessage, IntakeQuestion, IntakeSession } from '../types/orchestrator';
 import { RUNNER_LABELS } from '../types/orchestrator';
+import { MarkdownView } from './MarkdownView';
 
 interface Props {
   session: IntakeSession;
@@ -245,7 +244,7 @@ export function IntakeChat({ session, draft, draftEdited, onDraftChange, busy, e
             />
           ) : draft.trim() ? (
             <div className="md-body text-[13px]">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{draft}</ReactMarkdown>
+              <MarkdownView>{draft}</MarkdownView>
             </div>
           ) : (
             <p className="text-sm text-slate-500">아직 정리된 내용이 없습니다.</p>

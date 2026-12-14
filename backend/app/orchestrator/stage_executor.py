@@ -12,6 +12,7 @@ from pathlib import Path
 from ..models.pipeline import RunnerType, StageConfig
 from ..models.state import ArtifactVersion, LoopbackEvent
 from ..storage.artifact_store import ArtifactStore
+from .drawings import inspect_drawings
 from .prompting import render_stage_prompt
 from .runner import AgentRunner, EventCallback, RunnerError, RunnerEvent, StageContext, emit, get_runner
 from .tool_policy import is_write_stage
@@ -21,11 +22,22 @@ _FENCE = re.compile(r"^\s*```[\w-]*\n(?P<body>.*)\n```\s*$", re.S)
 _REQ_ID = re.compile(r"\bFR-\d+\b")
 
 
-def normalize_content(content: str) -> str:
-    """응답 전체가 코드펜스로 감싸져 있으면 벗겨낸다."""
+_FIRST_TITLE = re.compile(r"^# \S", re.M)
+
+
+def normalize_content(content: str, fmt: str | None = None) -> str:
+    """응답 전체가 코드펜스로 감싸져 있으면 벗겨낸다.
+
+    Markdown 산출물은 첫 제목(# ) 앞에 붙은 에이전트의 말("이제 작성합니다" 등)을 잘라낸다.
+    """
     text = content.strip()
     m = _FENCE.match(text)
-    return (m.group("body") if m else text).strip() + "\n"
+    text = (m.group("body") if m else text).strip()
+    if fmt == "markdown":
+        title = _FIRST_TITLE.search(text)
+        if title and title.start() > 0 and "```" not in text[: title.start()]:
+            text = text[title.start() :]
+    return text + "\n"
 
 
 def check_artifact(stage: StageConfig, content: str) -> None:
@@ -128,12 +140,24 @@ async def execute_stage(
                 RunnerEvent("log", f"[{stage.name}] 변경 커밋 {commit[:8]} · 누적 변경 파일 {len(files)}개"),
             )
         else:
-            content = normalize_content(result.content)
+            content = normalize_content(result.content, stage.artifact.format)
         check_artifact(stage, content)
     except RunnerError:
         # 실패한 회차도 프롬프트는 남겨 원인 분석이 가능하게 한다 (meta.json 이 없으므로 회차로 집계되지 않음).
         (work_dir / "prompt.md").write_text(prompt, encoding="utf-8")
         raise
+
+    if stage.artifact.format == "markdown":
+        drawings = inspect_drawings(content)
+        if drawings.diagrams or drawings.mockups:
+            await emit(
+                on_event,
+                RunnerEvent(
+                    "log", f"[{stage.name}] 그림: 다이어그램 {drawings.diagrams}개 · 화면 시안 {drawings.mockups}개"
+                ),
+            )
+        for warning in drawings.warnings:
+            await emit(on_event, RunnerEvent("log", f"[{stage.name}] {warning}", level="warn"))
 
     if stage.artifact.format == "markdown" and stage.id != "analysis":
         missing = missing_requirement_ids(content, upstream)
