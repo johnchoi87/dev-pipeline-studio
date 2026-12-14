@@ -31,7 +31,7 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfig = {
       order: 3,
       name: '개발',
       agent_role: 'Dev-Coder',
-      runner: 'codex',
+      runner: 'claude_code',
       prompt_template: 'prompts/03_dev.md',
       allowed_tools: ['repo_read', 'file_write', 'git_diff'],
       gate: { type: 'auto_pass' },

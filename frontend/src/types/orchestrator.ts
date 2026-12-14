@@ -5,6 +5,8 @@ export type GateType = 'auto_pass' | 'command_check' | 'llm_review' | 'hybrid';
 export type ArtifactFormat = 'markdown' | 'diff' | 'json' | 'text';
 
 export const RUNNER_TYPES: RunnerType[] = ['mock', 'claude_code', 'codex'];
+/** 기본으로 켜져 있는 실행기. Codex 는 서버를 DEVAGENT_ENABLE_CODEX=1 로 띄울 때만 목록(/api/runners)에 나온다. */
+export const DEFAULT_ENABLED_RUNNERS: RunnerType[] = ['mock', 'claude_code'];
 export const GATE_TYPES: GateType[] = ['auto_pass', 'command_check', 'llm_review', 'hybrid'];
 export const ARTIFACT_FORMATS: ArtifactFormat[] = ['markdown', 'diff', 'json', 'text'];
 

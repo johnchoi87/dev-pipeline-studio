@@ -31,9 +31,11 @@ def test_prompt_renders_all_variables(config, repo):
     assert "읽기 전용" in prompt
 
 
-def test_resolve_runner_priority(config):
+def test_resolve_runner_priority(config, monkeypatch):
+    monkeypatch.setenv("DEVAGENT_ENABLE_CODEX", "1")
+    dev = config.stage("dev").model_copy(update={"runner": "codex"})
     assert resolve_runner(config.stage("analysis"), "claude_code") == "claude_code"
-    assert resolve_runner(config.stage("dev"), "claude_code") == "codex"  # 단계 지정 우선
+    assert resolve_runner(dev, "claude_code") == "codex"  # 단계 지정 우선
 
 
 async def test_first_attempt_saves_prd(config, store, repo):

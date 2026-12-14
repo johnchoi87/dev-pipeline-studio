@@ -86,6 +86,10 @@
   | `codex` | `CodexRunner` | `codex exec` 비대화형 실행, `--json` 이벤트 스트림 파싱, `--output-last-message` 로 최종 응답 수집 |
 * **선택 우선순위:** `StageConfig.runner` (단계 지정) > `POST /api/runs`의 `runner` (실행 지정) > `mock`. 단, 실행 지정이 `mock`이면 모든 단계를 `mock`으로 실행한다 (FR-9).
   * 예: 개발(`dev`)은 `codex`, 개발검수(`review`)는 `claude_code`로 지정해 교차 검수 구성 가능.
+  * **Codex 는 기본으로 꺼져 있다 (2026-12-14).** 서버를 환경변수 `DEVAGENT_ENABLE_CODEX=1` 로 실행할 때만 켜진다.
+    꺼져 있으면 `GET /api/runners` 목록에서 빠지고, `runner: "codex"` 실행 요청은 400 으로 거부하며,
+    파이프라인 설정의 단계에 `codex` 가 지정되어 있어도 Claude Code 로 실행한다(경고 로그 1줄). 기본 설정의 개발 단계는 `claude_code`.
+    `CodexRunner` 구현과 설정 스키마의 `codex` 값은 그대로 두어, 환경변수만 켜면 다시 쓸 수 있다.
 * **입력 계약:** 단계 프롬프트(`prompt_template` 렌더링 결과), 작업 요청, 직전 시도 산출물, 누적 반려 피드백 목록, `allowed_tools`, 작업 디렉터리(`repo_path`), 산출물 출력 경로.
 * **출력 계약:** 산출물 본문(지정 경로에 기록된 파일 우선, 없으면 최종 응답 텍스트), 실행 로그 라인(실시간 `log_appended` 이벤트), 종료 코드, 활성 도구 정보(에이전트 카드 표시용).
 * **권한 매핑:** `allowed_tools`를 각 CLI 권한 옵션으로 변환하는 매핑 테이블을 둔다.
@@ -269,7 +273,7 @@ dev-agent-orchestrator/
       "order": 3,
       "name": "개발",
       "agent_role": "Dev-Coder",
-      "runner": "codex",
+      "runner": "claude_code",
       "prompt_template": "prompts/03_dev.md",
       "allowed_tools": ["repo_read", "file_write", "git_diff"],
       "gate": {

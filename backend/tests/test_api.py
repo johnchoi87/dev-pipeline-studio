@@ -50,9 +50,17 @@ def test_get_and_put_config(client):
     assert r.status_code == 400 and "[규칙 1]" in r.json()["detail"][0]
 
 
-def test_runners(client):
-    ids = [r["id"] for r in client.get("/api/runners").json()]
-    assert ids == ["mock", "claude_code", "codex"]
+def test_runners(client, monkeypatch):
+    monkeypatch.delenv("DEVAGENT_ENABLE_CODEX", raising=False)
+    assert [r["id"] for r in client.get("/api/runners").json()] == ["mock", "claude_code"]
+    monkeypatch.setenv("DEVAGENT_ENABLE_CODEX", "1")
+    assert [r["id"] for r in client.get("/api/runners").json()] == ["mock", "claude_code", "codex"]
+
+
+def test_codex_request_rejected_when_disabled(client, monkeypatch, tmp_path):
+    monkeypatch.delenv("DEVAGENT_ENABLE_CODEX", raising=False)
+    r = client.post("/api/runs", json={"task_prompt": "x", "repo_path": str(tmp_path), "runner": "codex"})
+    assert r.status_code == 400 and "꺼져 있습니다" in r.json()["detail"]
 
 
 @pytest.mark.parametrize(
@@ -96,7 +104,7 @@ def test_start_run_executes_through_dev_then_stops_before_review(client, env):
     assert state["stage_states"]["review"]["status"] == "PENDING"  # 04_review.md 미구현 → 개발검수 직전에서 종료
     pm = next(a for a in state["agents"] if a["role"] == "PM-Architect")
     assert pm["status"] == "IDLE" and pm["runner"] == "mock" and pm["current_task"] == "설계 완료"
-    # Mock 요청이면 단계 지정(dev=codex)보다 우선해 모든 단계가 mock
+    # Mock 요청이면 단계 지정 실행기보다 우선해 모든 단계가 mock
     coder = next(a for a in state["agents"] if a["role"] == "Dev-Coder")
     assert coder["runner"] == "mock" and coder["current_task"] == "개발 완료"
 

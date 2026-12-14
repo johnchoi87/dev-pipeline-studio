@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'rea
 import { FileText, FileUp, Loader2, MessagesSquare, Play, RotateCcw, Undo2, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { IntakeSession, RunnerInfo, RunnerType, StartRunRequest } from '../types/orchestrator';
-import { RUNNER_LABELS, RUNNER_TYPES, intakeTaskPrompt } from '../types/orchestrator';
+import { DEFAULT_ENABLED_RUNNERS, RUNNER_LABELS, intakeTaskPrompt } from '../types/orchestrator';
 import { IntakeChat } from './IntakeChat';
 
 const MAX_FILE_BYTES = 512 * 1024;
@@ -27,7 +27,7 @@ function loadPrefs(): Prefs {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     return {
       repo_path: typeof p.repo_path === 'string' ? p.repo_path : '',
-      runner: RUNNER_TYPES.includes(p.runner) ? p.runner : 'mock',
+      runner: typeof p.runner === 'string' ? p.runner : 'mock',
     };
   } catch {
     return { repo_path: '', runner: 'mock' };
@@ -67,7 +67,9 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
     if (!open) return;
     const prefs = loadPrefs();
     setRepo((r) => r || prefs.repo_path);
-    setRunner(prefs.runner);
+    // 저장된 실행기가 지금은 꺼져 있으면(예: Codex) Mock 으로 되돌린다
+    const ids: string[] = runners.length ? runners.map((r) => r.id) : DEFAULT_ENABLED_RUNNERS;
+    setRunner(ids.includes(prefs.runner) ? prefs.runner : 'mock');
     setSubmitError(null);
     setFileError(null);
     setTimeout(() => textarea.current?.focus(), 0);
@@ -113,7 +115,7 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
 
   const runnerOptions: RunnerInfo[] = runners.length
     ? runners
-    : RUNNER_TYPES.map((id) => ({ id, label: RUNNER_LABELS[id], available: true, version: null }));
+    : DEFAULT_ENABLED_RUNNERS.map((id) => ({ id, label: RUNNER_LABELS[id], available: true, version: null }));
   const selectedRunner = runnerOptions.find((r) => r.id === runner);
   const tooLong = task.length > MAX_CHARS;
   const inChat = mode === 'chat' && session !== null;

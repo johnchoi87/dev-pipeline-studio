@@ -20,7 +20,7 @@ def errors_of(raw):
 def test_default_config_is_valid(raw):
     cfg = validate_config(raw)
     assert [s.id for s in cfg.sorted_stages()] == ["analysis", "design", "dev", "review", "verify", "pr"]
-    assert cfg.stage("dev").runner == "codex"
+    assert cfg.stage("dev").runner == "claude_code"  # Codex 는 기본으로 꺼 둠 (DEVAGENT_ENABLE_CODEX)
     assert cfg.stage("analysis").runner is None
     assert cfg.stage("analysis").timeout_sec == 900
 
