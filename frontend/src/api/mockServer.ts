@@ -316,7 +316,7 @@ export const mockServer = {
     return [
       { id: 'mock', label: 'Mock', available: true, version: '내장 시나리오' },
       { id: 'claude_code', label: 'Claude Code', available: true, version: '시뮬레이션' },
-      { id: 'codex', label: 'Codex', available: true, version: '시뮬레이션' },
+      // Codex 는 기본으로 꺼 둔다 (실서버: DEVAGENT_ENABLE_CODEX=1)
     ];
   },
   async listRuns(): Promise<RunSummary[]> {

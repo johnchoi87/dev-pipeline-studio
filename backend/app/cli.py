@@ -20,7 +20,7 @@ from .config_loader import ConfigValidationError, load_config
 from .models.pipeline import RUNNER_TYPES
 from .models.state import LoopbackEvent
 from .orchestrator.engine import make_branch_name
-from .orchestrator.runner import RunnerError, RunnerEvent, detect_runners, resolve_runner
+from .orchestrator.runner import CODEX_ENV, RunnerError, RunnerEvent, detect_runners, enabled_runners, resolve_runner
 from .orchestrator.stage_executor import execute_stage
 from .orchestrator.tool_policy import is_write_stage
 from .orchestrator.workspace import ensure_workspace
@@ -51,7 +51,12 @@ async def _cmd_validate(_: argparse.Namespace) -> int:
 async def _cmd_run_stage(args: argparse.Namespace) -> int:
     cfg = load_config()
     stage = cfg.stage(args.stage)
+    if args.runner not in enabled_runners():
+        print(f"{args.runner} 실행기는 꺼져 있습니다. {CODEX_ENV}=1 로 켤 수 있습니다.", file=sys.stderr)
+        return 2
     runner = resolve_runner(stage, args.runner)
+    if runner != (stage.runner or args.runner) and args.runner != "mock":
+        print(f"단계 지정 실행기 {stage.runner} 가 꺼져 있어 {runner} 로 실행합니다.", flush=True)
     run_id = args.run_id or datetime.now().strftime("run_%Y%m%d_%H%M%S")
     store = ArtifactStore()
     feedback = [

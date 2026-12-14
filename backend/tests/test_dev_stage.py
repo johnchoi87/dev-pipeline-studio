@@ -99,10 +99,25 @@ def test_unique_branch_and_repo_problems(git_repo, tmp_path):
 
 
 # ── 실행기 선택 ───────────────────────────────────────────
-def test_mock_request_overrides_stage_runner(config):
-    assert resolve_runner(config.stage("dev"), "mock") == "mock"
-    assert resolve_runner(config.stage("dev"), "claude_code") == "codex"
+def test_mock_request_overrides_stage_runner(config, monkeypatch):
+    monkeypatch.setenv("DEVAGENT_ENABLE_CODEX", "1")
+    dev = config.stage("dev").model_copy(update={"runner": "codex"})
+    assert resolve_runner(dev, "mock") == "mock"
+    assert resolve_runner(dev, "claude_code") == "codex"
     assert resolve_runner(config.stage("analysis"), "codex") == "codex"
+
+
+def test_codex_disabled_by_default(config, monkeypatch):
+    from app.orchestrator.runner import detect_runners, enabled_runners
+
+    monkeypatch.delenv("DEVAGENT_ENABLE_CODEX", raising=False)
+    dev = config.stage("dev").model_copy(update={"runner": "codex"})
+    assert enabled_runners() == ("mock", "claude_code")
+    assert resolve_runner(dev, "claude_code") == "claude_code"  # 단계에 codex 가 남아 있어도 Claude Code 로
+    assert resolve_runner(dev, "mock") == "mock"
+    import asyncio
+
+    assert [r["id"] for r in asyncio.run(detect_runners())] == ["mock", "claude_code"]
 
 
 # ── 프롬프트 ──────────────────────────────────────────────

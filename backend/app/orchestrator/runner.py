@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import os
 import shutil
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -83,15 +84,34 @@ async def emit(on_event: EventCallback | None, event: RunnerEvent) -> None:
         await res
 
 
+CODEX_ENV = "DEVAGENT_ENABLE_CODEX"
+
+
+def codex_enabled() -> bool:
+    """Codex 실행기는 기본으로 꺼 둔다. 환경변수 DEVAGENT_ENABLE_CODEX=1 로 켠다.
+
+    꺼져 있으면 실행기 목록에 나오지 않고, 단계에 codex 가 지정되어 있어도 Claude Code 로 실행한다.
+    """
+    return os.environ.get(CODEX_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def enabled_runners() -> tuple[RunnerType, ...]:
+    return ("mock", "claude_code", "codex") if codex_enabled() else ("mock", "claude_code")
+
+
 def resolve_runner(stage: StageConfig, requested: RunnerType) -> RunnerType:
     """선택 우선순위: 단계 지정 > 실행 요청 (SPEC FR-5).
 
     단, 실행 요청이 mock 이면 모든 단계를 mock 으로 실행한다.
     Mock 은 "실제 LLM 을 쓰지 않는 시험 실행"이므로 단계 지정(예: 개발=codex)보다 우선한다.
+    Codex 가 꺼져 있으면(codex_enabled) codex 대신 claude_code 로 실행한다.
     """
     if requested == "mock":
         return "mock"
-    return stage.runner or requested
+    runner = stage.runner or requested
+    if runner == "codex" and not codex_enabled():
+        return "claude_code"
+    return runner
 
 
 def get_runner(name: RunnerType) -> AgentRunner:
@@ -132,6 +152,8 @@ async def detect_runners() -> list[dict[str, Any]]:
         {"id": "mock", "label": RUNNER_LABELS["mock"], "available": True, "version": "내장 시나리오"}
     ]
     for rid, exe in RUNNER_EXECUTABLES.items():
+        if rid not in enabled_runners():
+            continue
         path = shutil.which(exe)
         version = await _version_of(path) if path else None
         result.append({"id": rid, "label": RUNNER_LABELS[rid], "available": bool(path), "version": version})

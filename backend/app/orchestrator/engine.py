@@ -36,7 +36,15 @@ from ..models.state import (
 from ..storage.artifact_store import ArtifactStore
 from ..storage.run_store import RunStore
 from .prompting import load_template
-from .runner import RUNNER_EXECUTABLES, RUNNER_LABELS, RunnerError, RunnerEvent, resolve_runner
+from .runner import (
+    CODEX_ENV,
+    RUNNER_EXECUTABLES,
+    RUNNER_LABELS,
+    RunnerError,
+    RunnerEvent,
+    enabled_runners,
+    resolve_runner,
+)
 from .stage_executor import execute_stage
 from .tool_policy import is_write_stage
 from .workspace import Workspace, WorkspaceError, ensure_workspace, git_repo_problem
@@ -59,6 +67,14 @@ def check_repo_path(raw: str) -> Path:
     if not repo.is_dir():
         raise RunRequestError(f"repo_path 디렉터리가 존재하지 않습니다: {repo}")
     return repo.resolve()
+
+
+def check_runner_enabled(runner: str) -> None:
+    if runner not in enabled_runners():
+        raise RunRequestError(
+            f"{RUNNER_LABELS.get(runner, runner)} 실행기는 꺼져 있습니다. "
+            f"서버를 {CODEX_ENV}=1 로 실행하면 켤 수 있습니다."
+        )
 
 
 def check_runners_installed(runners: set[str]) -> None:
@@ -133,6 +149,7 @@ class RunManager:
     # ── 실행 시작 ───────────────────────────────────────────
     def validate_request(self, req: StartRunRequest) -> tuple[Path, PipelineConfig]:
         task = req.task_prompt.strip()
+        check_runner_enabled(req.runner)
         if not task:
             raise RunRequestError("개발 요청 내용이 비어 있습니다.")
         repo = check_repo_path(req.repo_path)
@@ -303,6 +320,13 @@ class RunManager:
                 f"{stage.name} 진행 중" if ss.attempts == 1 else f"{ss.attempts}차 보완 작업 · {stage.name}"
             )
         self._publish(state)
+        if stage.runner == "codex" and runner_name == "claude_code":
+            self._log(
+                state,
+                stage.id,
+                f"[{stage.name}] Codex 가 꺼져 있어 Claude Code 로 실행합니다 ({CODEX_ENV}=1 로 켬)",
+                "warn",
+            )
 
         def on_event(ev: RunnerEvent) -> None:
             if ev.kind == "tool" and agent:

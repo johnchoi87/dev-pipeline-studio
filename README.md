@@ -34,7 +34,7 @@ JSON 설정으로 정의한 개발 파이프라인(요구사항 분석 → 설�
 | --- | --- |
 | 프론트엔드 대시보드 (그래프·루프백 이력·에이전트 풀·산출물 검사기·JSON 에디터·개발 요청 입력) | 완료 (Mock 서버 / 실제 API 모드) |
 | 백엔드 API (`/api/pipeline/config`, `/api/runs`, SSE, 산출물 조회, `/api/runners`) | 완료 |
-| 실행기 (Mock / Claude Code / Codex) | 완료 |
+| 실행기 (Mock / Claude Code / Codex) — Codex 는 기본 꺼짐, `DEVAGENT_ENABLE_CODEX=1` 로 켬 | 완료 |
 | 대화형 요건 정리 (`prompts/00_intake.md`, 질문 ⇄ 답변으로 요청을 다듬은 뒤 실행 · 질의응답 기록을 분석 단계에 전달) | 완료 |
 | 요구사항 분석 에이전트 (`prompts/01_analysis.md`) | 완료 |
 | 설계 에이전트 (`prompts/02_design.md`, PRD 입력 · 요구사항 누락 점검 · 백엔드 변경은 Mermaid 구성도·시퀀스 다이어그램, 화면 변경은 HTML 화면 시안) | 완료 |
