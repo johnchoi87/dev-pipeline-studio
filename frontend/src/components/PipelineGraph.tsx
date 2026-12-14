@@ -14,12 +14,14 @@ import type { PipelineConfig, RunState, RunnerType, StageConfig, StageExecutionS
 import { resolveRunner } from '../types/orchestrator';
 import { sortedStages } from '../lib/validateConfig';
 import { RunnerBadge, STAGE_STYLE } from './ui';
+import { fmtQuiet, type StageActivity } from '../hooks/useStageActivity';
 
 type StageNodeData = {
   stage: StageConfig;
   state: StageExecutionState;
   runner: RunnerType | null;
   selected: boolean;
+  activity: StageActivity | null;
 };
 type StageNode = Node<StageNodeData, 'stage'>;
 
@@ -28,7 +30,7 @@ const NODE_H = 104;
 const GAP_X = 56;
 
 function StageNodeView({ data }: NodeProps<StageNode>) {
-  const { stage, state, runner, selected } = data;
+  const { stage, state, runner, selected, activity } = data;
   const style = STAGE_STYLE[state.status];
   return (
     <div
@@ -50,9 +52,23 @@ function StageNodeView({ data }: NodeProps<StageNode>) {
         {stage.order}. {stage.name}
       </span>
       <span className="truncate text-xs text-slate-500">{stage.agent_role}</span>
-      <span className="truncate text-[11px] text-slate-500">
-        {state.attempts > 0 ? `v${state.attempts}` : 'v-'} · gate: {stage.gate.type}
-      </span>
+      {activity ? (
+        <span
+          className={`flex items-center gap-1 truncate text-[11px] font-semibold ${activity.phase === 'stalled' ? 'text-red-700' : 'text-amber-800'}`}
+          title="마지막 로그 이후 경과 시간"
+        >
+          <span className="inline-flex gap-0.5" aria-hidden>
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="size-1 animate-bounce rounded-full bg-current" style={{ animationDelay: `${i * 150}ms` }} />
+            ))}
+          </span>
+          {activity.phase === 'working' ? '작업 중' : activity.phase === 'writing' ? '응답 작성 중' : '응답 없음'} · {fmtQuiet(activity.quietMs)}
+        </span>
+      ) : (
+        <span className="truncate text-[11px] text-slate-500">
+          {state.attempts > 0 ? `v${state.attempts}` : 'v-'} · gate: {stage.gate.type}
+        </span>
+      )}
     </div>
   );
 }
@@ -67,11 +83,13 @@ interface Props {
   height?: number;
   /** 실행 단위 기본 runner (미리보기에서 단계 runner 미지정 시 표시용) */
   defaultRunner?: RunnerType | null;
+  /** 실행 중인 단계의 활동 (마지막 로그 이후 경과 시간) */
+  activity?: StageActivity | null;
 }
 
 const EMPTY_STATE: StageExecutionState = { status: 'PENDING', attempts: 0, reject_count: 0 };
 
-export function PipelineGraph({ config, run, selectedStageId = null, onSelectStage, height = 300, defaultRunner = null }: Props) {
+export function PipelineGraph({ config, run, selectedStageId = null, onSelectStage, height = 300, defaultRunner = null, activity = null }: Props) {
   const { nodes, edges } = useMemo(() => {
     const stages = sortedStages(config);
     const nodes: StageNode[] = stages.map((stage, i) => ({
@@ -84,6 +102,7 @@ export function PipelineGraph({ config, run, selectedStageId = null, onSelectSta
         state: run?.stage_states[stage.id] ?? EMPTY_STATE,
         runner: run ? resolveRunner(stage, run.runner) : (stage.runner ?? defaultRunner),
         selected: stage.id === selectedStageId,
+        activity: activity?.stageId === stage.id ? activity : null,
       },
     }));
 
@@ -130,7 +149,7 @@ export function PipelineGraph({ config, run, selectedStageId = null, onSelectSta
       loopIdx += 1;
     }
     return { nodes, edges };
-  }, [config, run, selectedStageId, defaultRunner]);
+  }, [config, run, selectedStageId, defaultRunner, activity]);
 
   return (
     <div style={{ height }} className="w-full">

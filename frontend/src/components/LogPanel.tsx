@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Terminal } from 'lucide-react';
 import type { LogLine } from '../types/orchestrator';
 import { Panel, fmtTime } from './ui';
+import { fmtQuiet, type StageActivity } from '../hooks/useStageActivity';
 
 const LEVEL: Record<LogLine['level'], string> = {
   info: 'text-slate-300',
@@ -9,7 +10,17 @@ const LEVEL: Record<LogLine['level'], string> = {
   error: 'text-red-400',
 };
 
-export function LogPanel({ logs, connected }: { logs: LogLine[]; connected: boolean }) {
+export function LogPanel({
+  logs,
+  connected,
+  activity = null,
+  stageName,
+}: {
+  logs: LogLine[];
+  connected: boolean;
+  activity?: StageActivity | null;
+  stageName?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -38,6 +49,17 @@ export function LogPanel({ logs, connected }: { logs: LogLine[]; connected: bool
           ))
         )}
       </div>
+      {activity && activity.phase !== 'working' && (
+        <p
+          role="status"
+          className={`mt-2 flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium ${activity.phase === 'stalled' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}
+        >
+          <span className="size-2 shrink-0 animate-pulse rounded-full bg-current" aria-hidden />
+          {activity.phase === 'writing'
+            ? `[${stageName ?? activity.stageId}] 응답 작성 중 — 마지막 로그 이후 ${fmtQuiet(activity.quietMs)}. 문서를 쓰는 동안에는 로그가 나오지 않습니다.`
+            : `[${stageName ?? activity.stageId}] ${fmtQuiet(activity.quietMs)}째 응답이 없습니다. 에이전트가 멈췄을 수 있습니다.`}
+        </p>
+      )}
     </Panel>
   );
 }

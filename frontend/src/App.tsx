@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, isMockMode } from './api/client';
 import { useRunStream } from './hooks/useRunStream';
+import { useStageActivity } from './hooks/useStageActivity';
 import type { PipelineConfig, RunSummary, RunnerInfo, StartRunRequest } from './types/orchestrator';
 import { HeaderBar } from './components/HeaderBar';
 import { PipelineGraph } from './components/PipelineGraph';
@@ -23,6 +24,7 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const { run, logs, connected } = useRunStream(selectedRunId);
+  const activity = useStageActivity(run, logs);
 
   const refreshRuns = useCallback(() => api.listRuns().then(setRuns).catch(() => undefined), []);
 
@@ -116,6 +118,7 @@ export default function App() {
                 setFollowCurrent(false);
               }}
               height={290}
+              activity={activity}
             />
           ) : (
             <div className="h-[290px] animate-pulse rounded-lg bg-slate-100" />
@@ -130,7 +133,12 @@ export default function App() {
           </div>
         </div>
 
-        <LogPanel logs={logs} connected={connected} />
+        <LogPanel
+          logs={logs}
+          connected={connected}
+          activity={activity}
+          stageName={graphConfig?.stages.find((s) => s.id === activity?.stageId)?.name}
+        />
       </main>
 
       <RunRequestModal open={requestOpen} runners={runners} onClose={() => setRequestOpen(false)} onSubmit={startRun} />
