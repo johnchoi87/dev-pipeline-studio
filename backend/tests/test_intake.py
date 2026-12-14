@@ -219,6 +219,19 @@ def test_api_wrap_up_keeps_unanswered_as_open_items(client, env):  # noqa: F811
     assert "이제 정리해 줘" not in transcript_markdown(IntakeSession.model_validate(s))
 
 
+def test_api_mock_keeps_user_edited_draft(client, env):  # noqa: F811
+    _, _, repo = env
+    iid = client.post("/api/intake", json={"request": REQUEST, "repo_path": str(repo)}).json()["intake_id"]
+    edited = "# 직접 고친 요건\n\n- 파일 이름은 orders_YYYYMMDD.csv"
+    s = client.post(f"/api/intake/{iid}/messages", json={"text": "범위 → 새 기능", "draft": edited}).json()
+    assert s["messages"][-2]["meta"]["draft_edited"]
+    assert s["draft"] == edited + "\n\n## 추가로 확인된 사항\n- 범위 → 새 기능\n"  # 함께 보낸 답변도 반영
+    s = client.post(f"/api/intake/{iid}/messages", json={"text": "호환성 → 유지"}).json()
+    assert s["draft"].startswith(edited) and "- 범위 → 새 기능\n- 호환성 → 유지" in s["draft"]
+    s = client.post(f"/api/intake/{iid}/wrap-up").json()
+    assert s["draft"].startswith(edited) and s["draft"].count("추가로 확인된 사항") == 1
+
+
 def test_api_errors(client, env):  # noqa: F811
     _, _, repo = env
     assert client.post("/api/intake", json={"request": "x", "repo_path": "relative"}).status_code == 400

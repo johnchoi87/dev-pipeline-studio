@@ -157,7 +157,7 @@ export interface IntakeMessage {
   text: string;
   questions: IntakeQuestion[];
   created_at: string;
-  meta: { runner?: RunnerType; tools_used?: number; duration_ms?: number; parse_error?: boolean; mode?: string; draft_edited?: boolean };
+  meta: { runner?: RunnerType; tools_used?: number; duration_ms?: number; parse_error?: boolean; mode?: string; draft_edited?: boolean; edited_draft?: string };
 }
 
 export interface IntakeSession {

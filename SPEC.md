@@ -125,6 +125,20 @@
 * 제출 시 `POST /api/runs`로 전송한다. 파일에서 불러온 경우 원본 파일명을 `task_source_filename`으로 함께 보낸다.
 * 서버는 원본 요청을 `runs/<run_id>/request.json`에 보존한다.
 
+### FR-10. 대화형 요건 정리 (Intake)
+* 새 개발 요청 창의 **대화로 정리** 탭에서, 실행 전에 요건 정리 에이전트(`prompts/00_intake.md`)와 질의응답으로 요청을 다듬는다.
+* 한 턴 = 사용자 메시지 1개 → 에이전트 응답 1개. 응답은 JSON(`message`, `questions[{text, options, recommended}]`(최대 3개),
+  `draft`(정리된 요건 Markdown 전체), `open_items`, `repo_findings`, `ready`)이며, JSON 이 아니면 응답 전체를 메시지로 보이고 요건은 유지한다.
+* **질문 횟수 제한은 없다.** 에이전트가 `ready` 로 알리거나, 사용자가 "이제 정리해 줘"(wrap-up: 질문 없이 완성, 미답 항목은 미정 사항)로 끝낸다.
+* 첫 턴만 저장소 읽기 도구(`repo_read`, `file_search`)를 허용하고 확인한 사실을 `repo_findings` 로 남긴다.
+  이후 턴은 저장소를 다시 읽지 않고, 프롬프트에는 정리된 요건 + 미정 사항 + 확인한 사실 + **최근 메시지 6개**만 넣어 대화가 길어져도 크기가 일정하다.
+* 사용자는 정리된 요건을 직접 편집할 수 있고, 편집본은 다음 답변(또는 wrap-up)과 함께 전송되어 에이전트가 이어받는다.
+* 응답 생성에 실패한 턴은 기록하지 않는다 (같은 답변으로 재시도 가능). 한 세션에 동시에 두 요청이 오면 409.
+* 확정 시 `POST /api/runs` 에 `intake_id` 와 함께 `task_prompt` = 정리된 요건 + "## 미정 사항" 을 보낸다.
+  서버는 질의응답 기록을 `runs/<run_id>/intake.md` 에 저장하고 요구사항 분석 프롬프트의 `{{intake_section}}` 에 넣는다.
+  분석 에이전트는 대화에서 이미 답한 내용을 "확인 필요 사항"으로 다시 올리지 않는다. 사용한 세션은 `USED` 가 되어 더 대화할 수 없다.
+* 세션은 `runs/_intake/<intake_id>.json` 에 저장된다. 실행기가 Mock 이면 고정된 질문 시나리오로 동작한다.
+
 ### FR-6. 구현 기본 결정 사항
 * `branch_name`: 요청에 없으면 `task_prompt`로부터 `feature/<slug>`를 자동 생성한다 (선택 입력 허용).
 * 설정 스냅샷: 실행 시작 시점의 `pipeline.config.json`을 `RunState.pipeline_snapshot`으로 복사해, 실행 중 설정 변경의 영향을 받지 않는다. 그래프는 실행 중엔 스냅샷 기준으로 렌더링한다.
@@ -171,7 +185,8 @@ dev-agent-orchestrator/
 │   │   ├── cli.py                   # 개발용 CLI (runners / validate-config / run-stage)
 │   │   └── api/
 │   │       ├── routes_pipeline.py   # GET/PUT /api/pipeline/config
-│   │       └── routes_runs.py       # POST/GET /api/runs, SSE stream, artifacts 조회
+│   │       ├── routes_runs.py       # POST/GET /api/runs, SSE stream, artifacts 조회
+│   │       └── routes_intake.py     # 대화형 요건 정리 /api/intake (FR-10)
 │   ├── configs/
 │   │   └── pipeline.config.json     # 기본 6단계 파이프라인 설정 파일
 │   ├── prompts/                     # 단계별 기본 프롬프트 템플릿 (.md)
@@ -392,7 +407,11 @@ dev-agent-orchestrator/
 | :--- | :--- | :--- |
 | `GET` | `/api/pipeline/config` | 현재 `pipeline.config.json` 설정 반환 |
 | `PUT` | `/api/pipeline/config` | 수정된 파이프라인 JSON 유효성 검증 후 저장 |
-| `POST` | `/api/runs` | 새 파이프라인 실행 시작 (`task_prompt`(최대 100,000자, 여러 줄 가능), `repo_path`(서버 기준 절대 경로), `runner`: `mock`\|`claude_code`\|`codex`, 선택 `branch_name`, 선택 `task_source_filename`). 성공 시 `201 {run_id}`, 입력 오류 시 `400 {detail}` |
+| `POST` | `/api/runs` | 새 파이프라인 실행 시작 (`task_prompt`(최대 100,000자, 여러 줄 가능), `repo_path`(서버 기준 절대 경로), `runner`: `mock`\|`claude_code`\|`codex`, 선택 `branch_name`, 선택 `task_source_filename`, 선택 `intake_id`: 대화형 요건 정리 세션(FR-10)). 성공 시 `201 {run_id}`, 입력 오류 시 `400 {detail}` |
+| `POST` | `/api/intake` | 대화형 요건 정리 시작 (`request`, `repo_path`, `runner`). 첫 에이전트 응답까지 기다려 `201 IntakeSession` 반환. 실행기 실패 시 `502` |
+| `GET` | `/api/intake/{intake_id}` | 요건 정리 세션 조회 |
+| `POST` | `/api/intake/{intake_id}/messages` | 답변 전송 (`text`, 선택 `draft`: 사용자가 고친 요건) → 다음 응답이 반영된 세션. 사용한 세션 `400`, 응답 생성 중 `409` |
+| `POST` | `/api/intake/{intake_id}/wrap-up` | "이제 정리해 줘": 질문 없이 요건 완성 (선택 `draft`) |
 | `GET` | `/api/runners` | 사용 가능한 실행기 목록과 CLI 설치/버전 상태 반환 |
 | `GET` | `/api/runs` | 최근 실행(`RunState`) 목록 조회 |
 | `GET` | `/api/runs/{run_id}` | 특정 실행의 현재 `RunState` 스냅샷 조회 |

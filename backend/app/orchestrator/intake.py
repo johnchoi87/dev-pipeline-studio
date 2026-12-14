@@ -193,9 +193,27 @@ MOCK_SCRIPT: list[tuple[str, list[IntakeQuestion]]] = [
 ]
 
 
+def _answer_lines(messages: list[IntakeMessage]) -> list[str]:
+    return [
+        line.strip()
+        for m in messages
+        if m.role == "user" and m.meta.get("mode") != "wrap_up"
+        for line in m.text.splitlines()
+        if line.strip()
+    ]
+
+
 def _mock_draft(session: IntakeSession) -> str:
+    # 사용자가 직접 고친 요건이 있으면 그것을 이어받고, 함께 보낸 답변과 그 뒤 답변만 덧붙인다
+    edited = [i for i, m in enumerate(session.messages) if isinstance(m.meta.get("edited_draft"), str)]
+    if edited:
+        base = session.messages[edited[-1]].meta["edited_draft"]
+        later = _answer_lines(session.messages[edited[-1] :])
+        if not later:
+            return base
+        return base.rstrip() + "\n\n## 추가로 확인된 사항\n" + "\n".join(f"- {x}" for x in later) + "\n"
     title = session.initial_request.strip().splitlines()[0].lstrip("# ").strip()[:80] or "개발 요청"
-    answers = [m.text.strip() for m in session.messages[1:] if m.role == "user" and m.meta.get("mode") != "wrap_up"]
+    answers = _answer_lines(session.messages[1:])
     decided = "\n".join(f"- {a}" for a in answers) or "- (아직 없음)"
     return (
         f"# {title}\n\n## 목적\n{session.initial_request.strip()}\n\n"
@@ -296,6 +314,7 @@ class IntakeManager:
             if draft is not None and draft.strip() and draft.strip() != session.draft.strip():
                 session.draft = draft.strip()  # 사용자가 직접 고친 요건을 이어받는다
                 meta["draft_edited"] = True
+                meta["edited_draft"] = session.draft
             session.messages.append(IntakeMessage(role="user", text=text, meta=meta))
             try:
                 await self._turn(session, mode)

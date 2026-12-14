@@ -32,8 +32,18 @@ const SCRIPT: { message: string; questions: IntakeQuestion[] }[] = [
 const turns = (s: IntakeSession) => s.messages.filter((m) => m.role === 'assistant').length;
 
 function mockDraft(s: IntakeSession): string {
+  // 사용자가 직접 고친 요건이 있으면 그것을 이어받고, 함께 보낸 답변과 그 뒤 답변만 덧붙인다
+  const editedAt = s.messages.map((m) => typeof m.meta.edited_draft === 'string').lastIndexOf(true);
+  if (editedAt >= 0) {
+    const later = s.messages
+      .slice(editedAt)
+      .filter((m) => m.role === 'user' && m.meta.mode !== 'wrap_up')
+      .flatMap((m) => m.text.split('\n').filter((l) => l.trim()).map((l) => `- ${l.trim()}`));
+    const base = s.messages[editedAt].meta.edited_draft as string;
+    return later.length ? `${base.trimEnd()}\n\n## 추가로 확인된 사항\n${later.join('\n')}\n` : base;
+  }
   const title = s.initial_request.trim().split('\n')[0].replace(/^#+\s*/, '').trim().slice(0, 80) || '개발 요청';
-  const answers = s.messages.slice(1).filter((m) => m.role === 'user' && m.meta.mode !== 'wrap_up').map((m) => `- ${m.text.trim()}`);
+  const answers = s.messages.slice(1).filter((m) => m.role === 'user' && m.meta.mode !== 'wrap_up').flatMap((m) => m.text.split('\n').filter((l) => l.trim()).map((l) => `- ${l.trim()}`));
   return (
     `# ${title}\n\n## 목적\n${s.initial_request.trim()}\n\n` +
     `## 범위\n- 포함: 위 요청에 명시된 기능\n- 제외: 요청과 무관한 리팩터링\n\n` +
@@ -79,7 +89,7 @@ async function proceed(id: string, text: string, mode: 'reply' | 'wrap_up', draf
   if (s.status !== 'ACTIVE') throw new Error('이미 실행에 사용한 요건 정리 세션입니다. 새로 시작하세요.');
   const edited = draft !== undefined && draft.trim() && draft.trim() !== s.draft.trim();
   if (edited) s.draft = draft.trim();
-  s.messages.push({ role: 'user', text, questions: [], created_at: now(), meta: { mode, ...(edited ? { draft_edited: true } : {}) } });
+  s.messages.push({ role: 'user', text, questions: [], created_at: now(), meta: { mode, ...(edited ? { draft_edited: true, edited_draft: s.draft } : {}) } });
   await sleep(TURN_MS);
   assistantTurn(s, mode);
   s.updated_at = now();
