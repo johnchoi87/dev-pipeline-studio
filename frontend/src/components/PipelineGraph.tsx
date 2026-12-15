@@ -14,6 +14,7 @@ import type { PipelineConfig, RunState, RunnerType, StageConfig, StageExecutionS
 import { resolveRunner } from '../types/orchestrator';
 import { sortedStages } from '../lib/validateConfig';
 import { RunnerBadge, STAGE_STYLE } from './ui';
+import { usageDetail, usageShort } from '../lib/usage';
 import { fmtQuiet, type StageActivity } from '../hooks/useStageActivity';
 
 type StageNodeData = {
@@ -51,7 +52,10 @@ function StageNodeView({ data }: NodeProps<StageNode>) {
       <span className="truncate text-sm font-bold text-slate-900">
         {stage.order}. {stage.name}
       </span>
-      <span className="truncate text-xs text-slate-500">{stage.agent_role}</span>
+      <span className="truncate text-xs text-slate-500" title={stage.model ? `모델 ${stage.model}${stage.effort ? ` · effort ${stage.effort}` : ''}` : undefined}>
+        {stage.agent_role}
+        {stage.model && runner !== 'mock' && runner !== 'codex' && <span className="font-mono text-[11px] text-slate-400"> · {stage.model}</span>}
+      </span>
       {activity ? (
         <span
           className={`flex items-center gap-1 truncate text-[11px] font-semibold ${activity.phase === 'stalled' ? 'text-red-700' : 'text-amber-800'}`}
@@ -66,7 +70,7 @@ function StageNodeView({ data }: NodeProps<StageNode>) {
         </span>
       ) : (
         <span className="truncate text-[11px] text-slate-500">
-          {state.attempts > 0 ? `v${state.attempts}` : 'v-'} · gate: {stage.gate.type}
+          {state.attempts > 0 ? `v${state.attempts}` : 'v-'} · {state.usage ? <span title={usageDetail(state.usage)}>{usageShort(state.usage)}</span> : `gate: ${stage.gate.type}`}
         </span>
       )}
     </div>

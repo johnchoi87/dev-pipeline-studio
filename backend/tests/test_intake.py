@@ -241,3 +241,22 @@ def test_api_errors(client, env):  # noqa: F811
     assert client.post("/api/intake/intake_nope/messages", json={"text": "a"}).status_code == 404
     body = {"task_prompt": "x", "repo_path": str(repo), "runner": "mock", "intake_id": "intake_nope"}
     assert client.post("/api/runs", json=body).status_code == 400
+
+
+async def test_intake_uses_analysis_model_and_records_usage(tmp_path, repo):
+    from app.config_loader import DEFAULT_CONFIG_PATH
+    from app.models.state import UsageStats
+    from app.orchestrator.runner import RunnerEvent
+
+    class UsageRunner(FakeRunner):
+        async def run(self, ctx, on_event=None):
+            on_event(RunnerEvent("usage", "사용량", usage=UsageStats(cost_usd=0.05, output_tokens=300, num_turns=2)))
+            return await super().run(ctx, on_event)
+
+    fake = UsageRunner([turn(["범위는?"]), turn([], ready=True)])
+    m = IntakeManager(tmp_path / "_intake", runner_factory=lambda _name: fake, config_path=DEFAULT_CONFIG_PATH)
+    s = await m.start(request=REQUEST, repo_path=repo, runner="claude_code")
+    s = await m.reply(s.intake_id, "전체")
+    assert fake.contexts[0].stage.model == "sonnet"  # 파이프라인 첫 단계(요구사항 분석)와 같은 모델
+    assert s.messages[1].meta["usage"]["output_tokens"] == 300
+    assert s.usage is not None and s.usage.output_tokens == 600 and s.usage.cost_usd == pytest.approx(0.1)

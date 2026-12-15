@@ -31,6 +31,7 @@ from ..models.state import (
     RunSummary,
     StageExecutionState,
     StartRunRequest,
+    add_usage,
     utcnow,
 )
 from ..storage.artifact_store import ArtifactStore
@@ -331,6 +332,10 @@ class RunManager:
         def on_event(ev: RunnerEvent) -> None:
             if ev.kind == "tool" and agent:
                 agent.active_tool = ev.tool
+                self._publish(state)
+            if ev.kind == "usage" and ev.usage is not None:
+                ss.usage = add_usage(ss.usage, ev.usage)
+                state.usage = add_usage(state.usage, ev.usage)
                 self._publish(state)
             self._log(state, stage.id, ev.message, ev.level)
 

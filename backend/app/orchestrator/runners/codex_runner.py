@@ -11,6 +11,7 @@ import os
 import shutil
 from typing import Any
 
+from ...models.state import UsageStats, usage_summary
 from ..runner import AgentRunner, EventCallback, RunnerError, RunnerEvent, RunnerResult, StageContext, emit
 from ..tool_policy import codex_sandbox
 from ._proc import run_streaming
@@ -30,6 +31,26 @@ def _item_of(ev: dict[str, Any]) -> dict[str, Any]:
     if isinstance(ev.get("msg"), dict):
         return ev["msg"]
     return {}
+
+
+def codex_usage(usage: dict[str, Any]) -> UsageStats:
+    """turn.completed 의 usage → UsageStats.
+
+    Codex 는 비용을 알려 주지 않는다. cached_input_tokens 는 input_tokens 의 일부다.
+    """
+
+    def num(key: str) -> int:
+        v = usage.get(key)
+        return int(v) if isinstance(v, (int, float)) else 0
+
+    cached = num("cached_input_tokens")
+    return UsageStats(
+        input_tokens=max(num("input_tokens") - cached, 0),
+        cache_read_tokens=cached,
+        output_tokens=num("output_tokens"),
+        num_turns=1,
+        models=["codex"],
+    )
 
 
 class CodexRunner(AgentRunner):
@@ -108,6 +129,9 @@ class CodexRunner(AgentRunner):
             timeout_sec=ctx.stage.timeout_sec,
             on_line=on_line,
         )
+        if usage:
+            stats = codex_usage(usage)
+            await emit(on_event, RunnerEvent("usage", f"사용량: {usage_summary(stats)}", usage=stats))
         if proc.exit_code != 0:
             raise RunnerError(f"Codex 실행 실패 (exit {proc.exit_code}): {error_text or proc.stderr_tail}".strip())
 

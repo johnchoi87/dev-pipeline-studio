@@ -58,7 +58,12 @@ async def test_claude_runner_success(config, store, repo, make_fake_cli):
     tools = argv[argv.index("--allowedTools") + 1 :]
     assert set(tools) == {"Read", "Glob", "Grep"}  # repo_read + file_search, 쓰기 도구 없음
     deny = argv[argv.index("--disallowedTools") + 1 : argv.index("--allowedTools")]
-    assert set(deny) == {"Edit", "Write", "NotebookEdit", "Bash"}  # 읽기 전용 단계는 명시적 거부
+    # 읽기 전용 단계는 쓰기·Bash 를, 모든 단계는 웹 도구를 명시적으로 거부
+    assert set(deny) == {"Edit", "Write", "NotebookEdit", "Bash", "WebSearch", "WebFetch"}
+    # 가벼운 세션 (사용자 MCP·플러그인·스킬 제외), 기본 설정의 분석 단계 모델은 sonnet
+    assert {"--strict-mcp-config", "--disable-slash-commands"} <= set(argv)
+    assert argv[argv.index("--setting-sources") + 1] == "project,local"
+    assert argv[argv.index("--model") + 1] == "sonnet" and "--effort" not in argv
     assert TASK in call["prompt"] and call["cwd"] == str(repo.resolve())
     assert v.content.startswith("# 요구사항 정의서 (PRD): 로그인") and v.runner == "claude_code"
     assert any(e.kind == "tool" and e.tool == "Grep" for e in events)
@@ -76,7 +81,8 @@ async def test_claude_write_stage_gets_edit_tools(config, store, repo, make_fake
     cmd = runner.build_command(ctx)
     tools = cmd[cmd.index("--allowedTools") + 1 :]
     assert "Edit" in tools and "Write" in tools and "Bash(git diff:*)" in tools
-    assert "--disallowedTools" not in cmd  # 쓰기 + git diff 허용 단계는 거부 목록 없음
+    deny = cmd[cmd.index("--disallowedTools") + 1 : cmd.index("--allowedTools")]
+    assert deny == ["WebSearch", "WebFetch"]  # 쓰기 + git diff 허용 단계는 웹 도구만 거부
 
 
 async def test_claude_error_result_raises(config, store, repo, make_fake_cli):

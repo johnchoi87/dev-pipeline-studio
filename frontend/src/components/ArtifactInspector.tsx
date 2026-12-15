@@ -3,6 +3,7 @@ import { FileText } from 'lucide-react';
 import { api } from '../api/client';
 import type { ArtifactFormat, ArtifactVersion, RunState, StageConfig } from '../types/orchestrator';
 import { EmptyState, Panel, RunnerBadge, fmtTime } from './ui';
+import { usageDetail } from '../lib/usage';
 import { MarkdownView } from './MarkdownView';
 
 interface Props {
@@ -86,6 +87,11 @@ export function ArtifactInspector({ run, stage }: Props) {
                 <span className="font-mono">attempt_{current.attempt}/{current.filename}</span>
                 <RunnerBadge runner={current.runner} />
                 <span>{fmtTime(current.created_at)}</span>
+                {current.usage && (
+                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700" title="이 회차 사용량">
+                    {usageDetail(current.usage)}
+                  </span>
+                )}
                 {current.verdict && (
                   <span className={`font-bold ${current.verdict === 'PASS' ? 'text-green-700' : 'text-red-700'}`}>판정 {current.verdict}</span>
                 )}

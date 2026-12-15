@@ -1,6 +1,7 @@
 import {
   ARTIFACT_FORMATS,
   GATE_TYPES,
+  EFFORT_LEVELS,
   RUNNER_TYPES,
   type PipelineConfig,
 } from '../types/orchestrator';
@@ -56,6 +57,10 @@ export function validatePipelineConfig(raw: unknown): ValidationResult {
       errors.push(`${label}: allowed_tools 는 문자열 배열이어야 합니다.`);
     if (s.runner !== undefined && !RUNNER_TYPES.includes(s.runner as never))
       errors.push(`[규칙 5] ${label}: runner 는 ${RUNNER_TYPES.join(' | ')} 중 하나여야 합니다.`);
+    if (s.model !== undefined && s.model !== null && (typeof s.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._\-[\]]{0,63}$/.test(s.model)))
+      errors.push(`${label}: model 은 모델 별칭(sonnet / opus / haiku)이나 모델 ID 여야 합니다.`);
+    if (s.effort !== undefined && s.effort !== null && !EFFORT_LEVELS.includes(s.effort as never))
+      errors.push(`${label}: effort 는 ${EFFORT_LEVELS.join(' | ')} 중 하나여야 합니다.`);
     if (s.timeout_sec !== undefined && (!isInt(s.timeout_sec) || s.timeout_sec <= 0))
       errors.push(`${label}: timeout_sec 는 양의 정수여야 합니다.`);
 

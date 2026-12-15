@@ -17,9 +17,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..config_loader import ConfigValidationError, load_config
 from ..models.intake import IntakeMessage, IntakeQuestion, IntakeSession
 from ..models.pipeline import ArtifactSpec, GateConfig, RunnerType, StageConfig
-from ..models.state import utcnow
+from ..models.state import UsageStats, add_usage, utcnow
 from ..storage.artifact_store import _check_id
 from .prompting import load_template
 from .runner import AgentRunner, RunnerError, RunnerEvent, StageContext, get_runner
@@ -58,9 +59,14 @@ class IntakeBusy(RuntimeError):
     """이미 응답을 만드는 중 → HTTP 409."""
 
 
-def intake_stage(first_turn: bool) -> StageConfig:
-    """실행기 재사용을 위한 가상 단계 설정. 첫 턴만 저장소 읽기 도구를 허용한다."""
+def intake_stage(first_turn: bool, base: StageConfig | None = None) -> StageConfig:
+    """실행기 재사용을 위한 가상 단계 설정. 첫 턴만 저장소 읽기 도구를 허용한다.
+
+    base: 파이프라인의 첫 단계(요구사항 분석). 요건 정리는 그 앞 단계이므로 같은 모델·노력 수준을 쓴다.
+    """
     return StageConfig(
+        model=base.model if base else None,
+        effort=base.effort if base else None,
         id="intake",
         order=1,
         name="요건 정리",
@@ -247,11 +253,20 @@ def mock_turn(session: IntakeSession, mode: str) -> dict[str, Any]:
 
 # ── 세션 관리 ──────────────────────────────────────────────
 class IntakeManager:
-    def __init__(self, root: Path, *, runner_factory=get_runner):
+    def __init__(self, root: Path, *, runner_factory=get_runner, config_path: Path | None = None):
         self.root = root
+        self.config_path = config_path
         self.sessions: dict[str, IntakeSession] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._runner_factory = runner_factory
+
+    def _first_stage(self) -> StageConfig | None:
+        if self.config_path is None:
+            return None
+        try:
+            return load_config(self.config_path).sorted_stages()[0]
+        except (ConfigValidationError, OSError, ValueError, IndexError):
+            return None
 
     def _path(self, intake_id: str) -> Path:
         return self.root / f"{_check_id(intake_id, 'intake_id')}.json"
@@ -329,6 +344,7 @@ class IntakeManager:
     async def _turn(self, session: IntakeSession, mode: str) -> None:
         started = time.monotonic()
         tools_used = 0
+        usage: UsageStats | None = None
         if session.runner == "mock":
             result = mock_turn(session, mode)
             result.setdefault("parse_error", False)
@@ -339,7 +355,7 @@ class IntakeManager:
             (work_dir / "prompt.md").write_text(prompt, encoding="utf-8")
             ctx = StageContext(
                 run_id=session.intake_id,
-                stage=intake_stage(mode == "first"),
+                stage=intake_stage(mode == "first", self._first_stage()),
                 attempt=session.turns + 1,
                 task_prompt=session.initial_request,
                 repo_path=Path(session.repo_path),
@@ -348,9 +364,12 @@ class IntakeManager:
             )
 
             def on_event(ev: RunnerEvent) -> None:
-                nonlocal tools_used
+                nonlocal tools_used, usage
                 if ev.kind == "tool":
                     tools_used += 1
+                if ev.kind == "usage" and ev.usage is not None:
+                    usage = ev.usage
+                    session.usage = add_usage(session.usage, ev.usage)
 
             runner: AgentRunner = self._runner_factory(session.runner)
             res = await runner.run(ctx, on_event)
@@ -371,6 +390,7 @@ class IntakeManager:
                     "tools_used": tools_used,
                     "duration_ms": int((time.monotonic() - started) * 1000),
                     "parse_error": bool(result.get("parse_error")),
+                    **({"usage": usage.model_dump()} if usage else {}),
                 },
             )
         )

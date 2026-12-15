@@ -12,7 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from .pipeline import RunnerType
-from .state import MAX_TASK_PROMPT_CHARS, utcnow
+from .state import MAX_TASK_PROMPT_CHARS, UsageStats, utcnow
 
 IntakeStatus = Literal["ACTIVE", "USED"]
 """ACTIVE: 대화 중 · USED: 이 요건으로 실행을 시작함 (더 이상 대화 불가)."""
@@ -51,6 +51,8 @@ class IntakeSession(BaseModel):
     ready: bool = False
     """에이전트가 더 물을 것이 없다고 판단함."""
     run_id: str | None = None
+    usage: UsageStats | None = None
+    """대화 전체 사용량 합계 (턴별 사용량은 assistant 메시지 meta.usage)."""
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 

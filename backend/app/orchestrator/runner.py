@@ -17,17 +17,19 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..models.pipeline import RunnerType, StageConfig
-from ..models.state import ArtifactVersion, LoopbackEvent
+from ..models.state import ArtifactVersion, LoopbackEvent, UsageStats
 
 
 @dataclass
 class RunnerEvent:
     """실행 중 실시간으로 올라오는 이벤트. 엔진이 log_appended / 에이전트 카드 갱신으로 변환한다."""
 
-    kind: Literal["log", "tool"]
+    kind: Literal["log", "tool", "usage"]
     message: str
     tool: str | None = None
     level: Literal["info", "warn", "error"] = "info"
+    usage: UsageStats | None = None
+    """kind == "usage": 세션이 끝날 때(성공·실패 모두) 한 번 보고하는 사용량."""
 
 
 EventCallback = Callable[[RunnerEvent], Awaitable[None] | None]

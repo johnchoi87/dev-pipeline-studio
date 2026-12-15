@@ -33,13 +33,15 @@ def claude_allowed_tools(allowed_tools: list[str]) -> list[str]:
 
 
 CLAUDE_WRITE_NATIVE = ["Edit", "Write", "NotebookEdit"]
+# 저장소 밖을 찾아보는 도구. allowed_tools 에 직접 넣지 않으면 막는다 (세션 시간·토큰 낭비 방지).
+CLAUDE_WEB_TOOLS = ["WebSearch", "WebFetch"]
 
 
 def claude_disallowed_tools(allowed_tools: list[str]) -> list[str]:
     """허용 목록만으로는 사용자 설정의 allow 규칙이나 자동 허용(읽기 명령)을 막을 수 없으므로,
     단계 권한 밖의 위험 도구를 명시적으로 거부한다 (deny 가 allow 보다 우선)."""
     native = claude_allowed_tools(allowed_tools)
-    deny: list[str] = []
+    deny: list[str] = [t for t in CLAUDE_WEB_TOOLS if t not in native]
     if not is_write_stage(allowed_tools):
         deny += CLAUDE_WRITE_NATIVE
     if not any(t == "Bash" or t.startswith("Bash(") for t in native):

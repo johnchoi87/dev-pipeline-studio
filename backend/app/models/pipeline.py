@@ -11,6 +11,8 @@ GateType = Literal["auto_pass", "command_check", "llm_review", "hybrid"]
 ArtifactFormat = Literal["markdown", "diff", "json", "text"]
 
 RUNNER_TYPES: tuple[str, ...] = ("mock", "claude_code", "codex")
+EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
+EFFORT_LEVELS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 
 class _Strict(BaseModel):
@@ -36,6 +38,10 @@ class StageConfig(_Strict):
     name: str = Field(min_length=1)
     agent_role: str = Field(min_length=1)
     runner: RunnerType | None = None
+    model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")
+    """Claude Code 모델 (별칭 sonnet / opus / haiku 또는 전체 ID). 생략 시 Claude Code 기본 모델. Codex 는 무시."""
+    effort: EffortLevel | None = None
+    """Claude Code 노력 수준 (--effort). 생략 시 모델 기본값."""
     timeout_sec: int = Field(default=900, gt=0)
     prompt_template: str = Field(min_length=1)
     allowed_tools: list[str] = Field(default_factory=list)

@@ -28,7 +28,7 @@ def create_app(*, runs_root: Path | None = None, config_path: Path | None = None
         )
         manager.load_existing()
         app.state.run_manager = manager
-        app.state.intake_manager = IntakeManager(root / "_intake")
+        app.state.intake_manager = IntakeManager(root / "_intake", config_path=app.state.config_path)
         yield
         await manager.shutdown()
 

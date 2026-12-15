@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Braces, GitBranch, Plus, RotateCcw, Workflow } from 'lucide-react';
 import type { PipelineConfig, RunState, RunSummary } from '../types/orchestrator';
 import { RUNNER_LABELS } from '../types/orchestrator';
+import { usageDetail, usageShort } from '../lib/usage';
 import { RunStatusBadge, fmtDuration } from './ui';
 
 interface Props {
@@ -94,6 +95,7 @@ export function HeaderBar({ runs, selectedRunId, onSelectRun, run, config, mockM
         {run && <Stat label="실행기" value={RUNNER_LABELS[run.runner]} />}
         <Stat label="활성 에이전트" value={`${working} / ${total} Working`} />
         <Stat label="경과 시간" value={elapsed} mono />
+        {run?.usage && <Stat label="사용량" value={usageShort(run.usage)} title={usageDetail(run.usage)} />}
         <div className="flex flex-col gap-0.5">
           <span className="text-xs text-slate-500">총 루프백</span>
           <span className={`inline-flex items-center gap-1 font-bold ${run?.total_loopbacks ? 'text-red-700' : ''}`}>
@@ -123,9 +125,9 @@ function taskTitle(task: string) {
   return first.replace(/^#+\s*/, '').trim();
 }
 
-function Stat({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Stat({ label, value, mono, title }: { label: string; value: string; mono?: boolean; title?: string }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-0.5" title={title}>
       <span className="text-xs text-slate-500">{label}</span>
       <span className={`font-bold ${mono ? 'font-mono' : ''}`}>{value}</span>
     </div>

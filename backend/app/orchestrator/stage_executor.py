@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from ..models.pipeline import RunnerType, StageConfig
-from ..models.state import ArtifactVersion, LoopbackEvent
+from ..models.state import ArtifactVersion, LoopbackEvent, UsageStats
 from ..storage.artifact_store import ArtifactStore
 from .drawings import inspect_drawings
 from .prompting import render_stage_prompt
@@ -181,6 +181,7 @@ async def execute_stage(
         feedback_applied=feedback,
         verdict=None,
         notes=notes,
+        usage=UsageStats.model_validate(result.meta["usage"]) if result.meta.get("usage") else None,
     )
     path = store.save(run_id, version, prompt=prompt)
     await emit(on_event, RunnerEvent("log", f"[{stage.name}] 산출물 저장: {path}"))

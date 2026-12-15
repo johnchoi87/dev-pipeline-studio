@@ -98,10 +98,26 @@ def test_start_run_executes_through_dev_then_stops_before_review(client, env):
 
     assert state["status"] == "COMPLETED"
     assert state["task_prompt"] == TASK.strip()
-    assert state["stage_states"]["analysis"] == {"status": "COMPLETED", "attempts": 1, "reject_count": 0}
-    assert state["stage_states"]["design"] == {"status": "COMPLETED", "attempts": 1, "reject_count": 0}
-    assert state["stage_states"]["dev"] == {"status": "COMPLETED", "attempts": 1, "reject_count": 0}
+    assert {k: v for k, v in state["stage_states"]["analysis"].items() if k != "usage"} == {
+        "status": "COMPLETED",
+        "attempts": 1,
+        "reject_count": 0,
+    }
+    assert {k: v for k, v in state["stage_states"]["design"].items() if k != "usage"} == {
+        "status": "COMPLETED",
+        "attempts": 1,
+        "reject_count": 0,
+    }
+    assert {k: v for k, v in state["stage_states"]["dev"].items() if k != "usage"} == {
+        "status": "COMPLETED",
+        "attempts": 1,
+        "reject_count": 0,
+    }
     assert state["stage_states"]["review"]["status"] == "PENDING"  # 04_review.md 미구현 → 개발검수 직전에서 종료
+    # 단계별 사용량(가상)이 쌓이고, 실행 전체 합계와 일치한다
+    stage_usage = [s["usage"] for s in state["stage_states"].values() if s.get("usage")]
+    assert len(stage_usage) == 3 and state["usage"]["models"] == ["mock"]
+    assert state["usage"]["output_tokens"] == sum(u["output_tokens"] for u in stage_usage)
     pm = next(a for a in state["agents"] if a["role"] == "PM-Architect")
     assert pm["status"] == "IDLE" and pm["runner"] == "mock" and pm["current_task"] == "설계 완료"
     # Mock 요청이면 단계 지정 실행기보다 우선해 모든 단계가 mock

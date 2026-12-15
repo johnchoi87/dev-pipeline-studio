@@ -36,6 +36,8 @@
   * `prompt_template` (string): 에이전트에 전달할 프롬프트 템플릿 파일 경로 또는 인라인 지침
   * `allowed_tools` (list[string]): 해당 단계에서 에이전트에게 허용된 도구 목록
   * `runner` (optional, string): 이 단계에 강제할 실행기 (`mock` | `claude_code` | `codex`). 생략 시 실행 요청의 `runner`를 따른다 (FR-5).
+  * `model` (optional, string): Claude Code 모델 (`sonnet` / `opus` / `haiku` 별칭 또는 전체 모델 ID). 생략 시 `CLAUDE_MODEL` 환경변수, 그것도 없으면 Claude Code 기본 모델. Codex 실행기는 무시한다.
+  * `effort` (optional, string): Claude Code 노력 수준 (`low` | `medium` | `high` | `xhigh` | `max`). 생략 시 모델 기본값.
   * `timeout_sec` (optional, int, default `900`): 단계 1회 실행 제한 시간
   * `gate` (object): 단계 통과 및 반려 판정 규칙
     * `type`: `auto_pass` | `command_check` | `llm_review` | `hybrid`
@@ -90,6 +92,15 @@
     꺼져 있으면 `GET /api/runners` 목록에서 빠지고, `runner: "codex"` 실행 요청은 400 으로 거부하며,
     파이프라인 설정의 단계에 `codex` 가 지정되어 있어도 Claude Code 로 실행한다(경고 로그 1줄). 기본 설정의 개발 단계는 `claude_code`.
     `CodexRunner` 구현과 설정 스키마의 `codex` 값은 그대로 두어, 환경변수만 켜면 다시 쓸 수 있다.
+  * **가벼운 세션 (2026-12-16).** Claude Code 단계 세션은 `--strict-mcp-config --setting-sources project,local --disable-slash-commands` 로 띄워
+    사용자 전역 설정(플러그인·hook·권한)·MCP 서버·스킬 목록을 불러오지 않는다. 대상 저장소의 프로젝트 설정과 CLAUDE.md 는 그대로 쓴다.
+    로그인(키체인)을 건너뛰는 `--bare` 는 쓰지 않는다. 짧은 프롬프트 기준 턴당 컨텍스트가 약 21K → 14K 토큰으로 준다.
+    `DEVAGENT_CLAUDE_LEAN=0` 이면 예전처럼 전체 환경을 불러온다. `WebSearch`·`WebFetch` 는 `allowed_tools` 에 넣지 않는 한 모든 단계에서 거부한다.
+  * **단계별 모델 (2026-12-16).** 기본 설정은 요구사항 분석·설계 `sonnet`, 개발 `opus`. 요건 정리 대화는 파이프라인 첫 단계(요구사항 분석)의 모델·노력 수준을 따른다.
+  * **사용량 기록 (2026-12-16).** 실행기는 세션이 끝날 때(실패 포함) 사용량 이벤트를 한 번 보낸다.
+    Claude Code: result 이벤트의 `total_cost_usd`(추정 비용)·`usage`(입력·캐시 쓰기·캐시 읽기·출력 토큰)·`num_turns`·`modelUsage`. Codex: `turn.completed.usage`(비용 없음).
+    회차별 사용량은 산출물 `meta.json` 의 `usage`, 단계 합계는 `stage_states.<id>.usage`, 실행 합계는 `RunState.usage`, 요건 정리 대화는 턴별 `meta.usage` 와 세션 `usage` 에 남는다.
+    대시보드는 헤더(실행 합계), 단계 카드(단계 합계), 산출물 검사기(회차별 상세), 요건 정리 대화(턴·대화 합계)에 표시한다.
 * **입력 계약:** 단계 프롬프트(`prompt_template` 렌더링 결과), 작업 요청, 직전 시도 산출물, 누적 반려 피드백 목록, `allowed_tools`, 작업 디렉터리(`repo_path`), 산출물 출력 경로.
 * **출력 계약:** 산출물 본문(지정 경로에 기록된 파일 우선, 없으면 최종 응답 텍스트), 실행 로그 라인(실시간 `log_appended` 이벤트), 종료 코드, 활성 도구 정보(에이전트 카드 표시용).
 * **권한 매핑:** `allowed_tools`를 각 CLI 권한 옵션으로 변환하는 매핑 테이블을 둔다.

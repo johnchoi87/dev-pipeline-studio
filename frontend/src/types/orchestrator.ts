@@ -34,6 +34,10 @@ export interface StageConfig {
   name: string;
   agent_role: string;
   runner?: RunnerType;
+  /** Claude Code 모델 (sonnet / opus / haiku 또는 전체 ID). 생략 시 Claude Code 기본 모델 */
+  model?: string | null;
+  /** Claude Code 노력 수준 (--effort) */
+  effort?: EffortLevel | null;
   timeout_sec?: number;
   prompt_template: string;
   allowed_tools: string[];
@@ -57,6 +61,24 @@ export interface StageExecutionState {
   status: StageStatus;
   attempts: number;
   reject_count: number;
+  /** 이 단계의 모든 회차(실패 포함) 사용량 합계 */
+  usage?: UsageStats | null;
+}
+
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export const EFFORT_LEVELS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** 실행기가 보고한 사용량. 비용은 Claude Code 가 계산한 추정치(USD), Codex·Mock 은 0 */
+export interface UsageStats {
+  cost_usd: number;
+  /** 캐시에 없던 입력 토큰 */
+  input_tokens: number;
+  cache_write_tokens: number;
+  cache_read_tokens: number;
+  output_tokens: number;
+  num_turns: number;
+  duration_ms: number;
+  models: string[];
 }
 
 export interface LoopbackEvent {
@@ -98,6 +120,8 @@ export interface RunState {
   workspace_path?: string | null;
   base_commit?: string | null;
   intake_id?: string | null;
+  /** 실행 전체(모든 단계·회차) 사용량 합계 */
+  usage?: UsageStats | null;
 }
 
 export interface ArtifactVersion {
@@ -114,6 +138,8 @@ export interface ArtifactVersion {
   verdict: 'PASS' | 'REJECTED' | null;
   /** 산출물 외의 에이전트 보고 (개발 단계: 작업 보고 Markdown, 산출물은 diff) */
   notes?: string | null;
+  /** 이 회차의 사용량 */
+  usage?: UsageStats | null;
 }
 
 export interface StageArtifacts {
@@ -159,7 +185,16 @@ export interface IntakeMessage {
   text: string;
   questions: IntakeQuestion[];
   created_at: string;
-  meta: { runner?: RunnerType; tools_used?: number; duration_ms?: number; parse_error?: boolean; mode?: string; draft_edited?: boolean; edited_draft?: string };
+  meta: {
+    runner?: RunnerType;
+    tools_used?: number;
+    duration_ms?: number;
+    parse_error?: boolean;
+    mode?: string;
+    draft_edited?: boolean;
+    edited_draft?: string;
+    usage?: UsageStats;
+  };
 }
 
 export interface IntakeSession {
@@ -174,6 +209,8 @@ export interface IntakeSession {
   repo_findings: string[];
   ready: boolean;
   run_id: string | null;
+  /** 대화 전체 사용량 합계 */
+  usage?: UsageStats | null;
   created_at: string;
   updated_at: string;
 }

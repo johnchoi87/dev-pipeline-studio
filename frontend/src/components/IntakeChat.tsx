@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, Check, CircleCheck, Loader2, Pencil, Send, Sparkles } from 'lucide-react';
 import type { IntakeMessage, IntakeQuestion, IntakeSession } from '../types/orchestrator';
 import { RUNNER_LABELS } from '../types/orchestrator';
+import { usageDetail, usageShort } from '../lib/usage';
 import { MarkdownView } from './MarkdownView';
 
 interface Props {
@@ -56,6 +57,7 @@ function AssistantBubble({
     m.meta.runner ? RUNNER_LABELS[m.meta.runner] : null,
     m.meta.tools_used ? `도구 ${m.meta.tools_used}회 사용` : null,
     m.meta.duration_ms ? `${Math.max(1, Math.round(m.meta.duration_ms / 1000))}초` : null,
+    m.meta.usage ? usageShort(m.meta.usage) : null,
   ].filter(Boolean);
   return (
     <div className="flex items-start gap-2.5">
@@ -139,6 +141,11 @@ export function IntakeChat({ session, draft, draftEdited, onDraftChange, busy, e
           <span>
             실행기 <b className="text-slate-800">{RUNNER_LABELS[session.runner]}</b> (읽기 전용)
           </span>
+          {session.usage && (
+            <span title={usageDetail(session.usage)}>
+              대화 사용량 <b className="text-slate-800">{usageShort(session.usage)}</b>
+            </span>
+          )}
           <span className="ml-auto font-semibold text-slate-600">질문 {session.messages.filter((m) => m.role === 'assistant' && m.questions.length).length}회째 · 횟수 제한 없음</span>
         </div>
 

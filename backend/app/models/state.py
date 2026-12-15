@@ -20,10 +20,61 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+class UsageStats(BaseModel):
+    """실행기가 보고한 사용량. 토큰은 Claude Code 결과(usage) 기준, 비용은 Claude Code 가 계산한 추정치(USD)."""
+
+    cost_usd: float = 0.0
+    input_tokens: int = 0
+    """캐시에 없던 입력 토큰."""
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    output_tokens: int = 0
+    num_turns: int = 0
+    duration_ms: int = 0
+    models: list[str] = Field(default_factory=list)
+
+    @property
+    def total_input_tokens(self) -> int:
+        return self.input_tokens + self.cache_write_tokens + self.cache_read_tokens
+
+    def plus(self, other: UsageStats | None) -> UsageStats:
+        if other is None:
+            return self.model_copy()
+        return UsageStats(
+            cost_usd=round(self.cost_usd + other.cost_usd, 6),
+            input_tokens=self.input_tokens + other.input_tokens,
+            cache_write_tokens=self.cache_write_tokens + other.cache_write_tokens,
+            cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            num_turns=self.num_turns + other.num_turns,
+            duration_ms=self.duration_ms + other.duration_ms,
+            models=self.models + [m for m in other.models if m not in self.models],
+        )
+
+
+def add_usage(base: UsageStats | None, extra: UsageStats) -> UsageStats:
+    return extra.model_copy() if base is None else base.plus(extra)
+
+
+def fmt_tokens(n: int) -> str:
+    return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{n / 1000:.0f}K" if n >= 1000 else str(n)
+
+
+def usage_summary(u: UsageStats) -> str:
+    cost = f"${u.cost_usd:.2f} · " if u.cost_usd else ""
+    model = f" · {', '.join(u.models)}" if u.models else ""
+    return (
+        f"{cost}입력 {fmt_tokens(u.total_input_tokens)} (캐시 읽기 {fmt_tokens(u.cache_read_tokens)}) · "
+        f"출력 {fmt_tokens(u.output_tokens)} · {u.num_turns}턴{model}"
+    )
+
+
 class StageExecutionState(BaseModel):
     status: StageStatus = "PENDING"
     attempts: int = 0
     reject_count: int = 0
+    usage: UsageStats | None = None
+    """이 단계의 모든 회차(실패 포함) 사용량 합계."""
 
 
 class LoopbackEvent(BaseModel):
@@ -56,6 +107,8 @@ class ArtifactVersion(BaseModel):
     verdict: Verdict | None = None
     notes: str | None = None
     """산출물 외의 에이전트 보고 (예: 개발 단계의 작업 보고 Markdown — 산출물은 diff)."""
+    usage: UsageStats | None = None
+    """이 회차의 사용량."""
 
 
 class RunState(BaseModel):
@@ -80,6 +133,8 @@ class RunState(BaseModel):
     base_commit: str | None = None
     intake_id: str | None = None
     """대화형 요건 정리로 요청을 만든 경우 그 세션 ID (질의응답 기록은 runs/<run_id>/intake.md)."""
+    usage: UsageStats | None = None
+    """실행 전체(모든 단계·회차) 사용량 합계. 요건 정리 대화는 포함하지 않는다."""
 
 
 class LogLine(BaseModel):

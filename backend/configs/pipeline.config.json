@@ -8,6 +8,7 @@
       "order": 1,
       "name": "요구사항 분석",
       "agent_role": "PM-Architect",
+      "model": "sonnet",
       "prompt_template": "prompts/01_analysis.md",
       "allowed_tools": [
         "repo_read",
@@ -26,6 +27,7 @@
       "order": 2,
       "name": "설계",
       "agent_role": "PM-Architect",
+      "model": "sonnet",
       "prompt_template": "prompts/02_design.md",
       "allowed_tools": [
         "repo_read",
@@ -44,6 +46,7 @@
       "order": 3,
       "name": "개발",
       "agent_role": "Dev-Coder",
+      "model": "opus",
       "runner": "claude_code",
       "prompt_template": "prompts/03_dev.md",
       "allowed_tools": [

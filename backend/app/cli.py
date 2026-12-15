@@ -29,7 +29,7 @@ from .storage.artifact_store import ArtifactStore
 
 def _print_event(ev: RunnerEvent) -> None:
     ts = datetime.now().strftime("%H:%M:%S")
-    icon = {"tool": "🔧", "log": "·"}[ev.kind] if ev.level == "info" else "!"
+    icon = {"tool": "🔧", "log": "·", "usage": "Σ"}[ev.kind] if ev.level == "info" else "!"
     print(f"{ts} {icon} {ev.message}", flush=True)
 
 

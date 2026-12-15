@@ -21,6 +21,7 @@ import {
   type StreamEvent,
 } from '../types/orchestrator';
 import { mockIntake } from './mockIntake';
+import { addUsage, usageShort } from '../lib/usage';
 import { buildArtifactContent, DEFAULT_PIPELINE_CONFIG, MOCK_REJECTION_REASONS } from './mockData';
 
 const CONFIG_KEY = 'dps.mock.pipelineConfig';
@@ -214,6 +215,20 @@ async function simulate(run: RunState, virtual: boolean) {
       verdict: st.gate.type === 'auto_pass' ? null : verdict,
       notes: st.allowed_tools.includes('file_write') ? devReport(attempt, fb) : null,
     };
+    // 화면 확인용 가상 사용량 (백엔드 MockRunner 와 같은 방식: 비용 0, 한국어 2자 ≈ 1토큰)
+    version.usage = {
+      cost_usd: 0,
+      input_tokens: 1500 + st.allowed_tools.length * 4000,
+      cache_write_tokens: 0,
+      cache_read_tokens: 0,
+      output_tokens: Math.round(version.content.length / 2),
+      num_turns: st.allowed_tools.length + 1,
+      duration_ms: 0,
+      models: ['mock'],
+    };
+    ss.usage = addUsage(ss.usage, version.usage);
+    run.usage = addUsage(run.usage, version.usage);
+    log(st.id, `[${st.name}] 사용량(가상): ${usageShort(version.usage)}`);
     const store = artifactStore.get(runId)!;
     (store[st.id] ??= []).push(version);
     log(st.id, `[${st.name}] 산출물 저장: artifacts/${st.id}/attempt_${attempt}/${st.artifact.filename}`);

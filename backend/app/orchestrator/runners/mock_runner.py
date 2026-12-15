@@ -7,7 +7,7 @@ import json
 import os
 import re
 
-from ...models.state import LoopbackEvent
+from ...models.state import LoopbackEvent, UsageStats, usage_summary
 from ..runner import AgentRunner, EventCallback, RunnerEvent, RunnerResult, StageContext, emit
 from ..tool_policy import is_write_stage
 
@@ -251,4 +251,13 @@ class MockRunner(AgentRunner):
         if is_write_stage(ctx.stage.allowed_tools):
             _apply_mock_change(ctx)
         builder = CONTENT_BUILDERS.get(ctx.stage.id, _generic)
-        return RunnerResult(content=builder(ctx), meta={"simulated": True})
+        content = builder(ctx)
+        # 화면 확인용 가상 사용량 (비용 0). 대략 한국어 2자 ≈ 1토큰으로 잡는다.
+        usage = UsageStats(
+            input_tokens=len(ctx.prompt) // 2,
+            output_tokens=len(content) // 2,
+            num_turns=len(ctx.stage.allowed_tools) + 1,
+            models=["mock"],
+        )
+        await emit(on_event, RunnerEvent("usage", f"사용량(가상): {usage_summary(usage)}", usage=usage))
+        return RunnerResult(content=content, meta={"simulated": True, "usage": usage.model_dump()})

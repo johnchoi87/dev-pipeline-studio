@@ -7,6 +7,7 @@ import os
 import shutil
 from typing import Any
 
+from ...models.state import UsageStats, usage_summary
 from ..runner import AgentRunner, EventCallback, RunnerError, RunnerEvent, RunnerResult, StageContext, emit
 from ..tool_policy import claude_allowed_tools, claude_disallowed_tools
 from ._proc import run_streaming
@@ -18,6 +19,38 @@ def _tool_detail(name: str, args: dict[str, Any]) -> str:
             val = args[key]
             return f"{name} {val[:160]}"
     return name
+
+
+LEAN_ENV = "DEVAGENT_CLAUDE_LEAN"
+# 가벼운 세션: 사용자 전역 설정(플러그인·hook·권한)·MCP 서버·스킬 목록을 불러오지 않는다.
+# 대상 저장소의 프로젝트 설정(.claude/settings.json)과 CLAUDE.md 는 그대로 쓴다.
+# 로그인 정보(키체인)는 건드리지 않으므로 --bare 는 쓰지 않는다.
+LEAN_FLAGS = ["--strict-mcp-config", "--setting-sources", "project,local", "--disable-slash-commands"]
+
+
+def lean_enabled() -> bool:
+    return os.environ.get(LEAN_ENV, "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def usage_from_result(final: dict[str, Any]) -> UsageStats:
+    """stream-json 의 result 이벤트에서 사용량을 뽑는다."""
+    u = final.get("usage") or {}
+
+    def num(key: str) -> int:
+        v = u.get(key)
+        return int(v) if isinstance(v, (int, float)) else 0
+
+    cost = final.get("total_cost_usd")
+    return UsageStats(
+        cost_usd=float(cost) if isinstance(cost, (int, float)) else 0.0,
+        input_tokens=num("input_tokens"),
+        cache_write_tokens=num("cache_creation_input_tokens"),
+        cache_read_tokens=num("cache_read_input_tokens"),
+        output_tokens=num("output_tokens"),
+        num_turns=int(final.get("num_turns") or 0),
+        duration_ms=int(final.get("duration_ms") or 0),
+        models=list((final.get("modelUsage") or {}).keys()),
+    )
 
 
 class ClaudeCodeRunner(AgentRunner):
@@ -39,8 +72,13 @@ class ClaudeCodeRunner(AgentRunner):
             "--permission-mode",
             "dontAsk",
         ]
-        if self.model:
-            cmd += ["--model", self.model]
+        if lean_enabled():
+            cmd += LEAN_FLAGS
+        model = ctx.stage.model or self.model  # 단계 지정 > CLAUDE_MODEL 환경변수 > Claude Code 기본값
+        if model:
+            cmd += ["--model", model]
+        if ctx.stage.effort:
+            cmd += ["--effort", ctx.stage.effort]
         deny = claude_disallowed_tools(ctx.stage.allowed_tools)
         if deny:
             cmd += ["--disallowedTools", *deny]
@@ -95,6 +133,10 @@ class ClaudeCodeRunner(AgentRunner):
             on_line=on_line,
         )
 
+        usage = usage_from_result(final) if final is not None else None
+        if usage is not None:
+            # 실패한 세션도 토큰을 쓰므로 결과 판정 전에 먼저 보고한다
+            await emit(on_event, RunnerEvent("usage", f"사용량: {usage_summary(usage)}", usage=usage))
         if final is None:
             raise RunnerError(
                 f"Claude Code 가 결과 없이 종료했습니다 (exit {proc.exit_code}). {proc.stderr_tail}".strip()
@@ -110,4 +152,6 @@ class ClaudeCodeRunner(AgentRunner):
             if final.get(k) is not None
         }
         meta["command"] = cmd
+        if usage is not None:
+            meta["usage"] = usage.model_dump()
         return RunnerResult(content=content, exit_code=proc.exit_code, meta=meta)
