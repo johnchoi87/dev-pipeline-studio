@@ -218,3 +218,24 @@ def test_runner_failure_marks_stage_failed(client, env, monkeypatch):
     state = wait_finished(client, run_id)
     assert state["status"] == "FAILED"
     assert state["stage_states"]["analysis"]["status"] == "FAILED"
+
+
+def test_stage_models_override_only_this_run(client, env):
+    runs, cfg, repo = env
+    body = {"task_prompt": TASK, "repo_path": str(repo), "runner": "mock", "stage_models": {"design": "haiku"}}
+    run_id = client.post("/api/runs", json=body).json()["run_id"]
+    state = wait_finished(client, run_id)
+    snap = {s["id"]: s.get("model") for s in state["pipeline_snapshot"]["stages"]}
+    assert snap["design"] == "haiku" and snap["analysis"] == "sonnet"  # 지정한 단계만 바뀐다
+    assert client.get("/api/pipeline/config").json()["stages"][1]["model"] == "sonnet"  # 설정 파일은 그대로
+    logs = (runs / run_id / "logs.jsonl").read_text(encoding="utf-8")
+    assert "단계 모델 지정: 설계=haiku" in logs
+
+
+@pytest.mark.parametrize(
+    "models,expect",
+    [({"nope": "haiku"}, 400), ({"design": "haiku; rm -rf /"}, 422), ({"design": ""}, 422)],
+)
+def test_stage_models_rejected(client, env, models, expect):
+    body = {"task_prompt": TASK, "repo_path": str(env[2]), "runner": "mock", "stage_models": models}
+    assert client.post("/api/runs", json=body).status_code == expect

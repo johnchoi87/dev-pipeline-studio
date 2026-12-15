@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { FileText, FileUp, Loader2, MessagesSquare, Play, RotateCcw, Undo2, X } from 'lucide-react';
 import { api } from '../api/client';
-import type { IntakeSession, RunnerInfo, RunnerType, StartRunRequest } from '../types/orchestrator';
-import { DEFAULT_ENABLED_RUNNERS, RUNNER_LABELS, intakeTaskPrompt } from '../types/orchestrator';
+import type { IntakeSession, PipelineConfig, RunnerInfo, RunnerType, StartRunRequest } from '../types/orchestrator';
+import { DEFAULT_ENABLED_RUNNERS, MODEL_CHOICES, RUNNER_LABELS, intakeTaskPrompt } from '../types/orchestrator';
 import { IntakeChat } from './IntakeChat';
 
 const MAX_FILE_BYTES = 512 * 1024;
@@ -13,6 +13,8 @@ const PREFS_KEY = 'dps.runRequest.prefs';
 interface Props {
   open: boolean;
   runners: RunnerInfo[];
+  /** 단계별 기본 모델 표시용 (설정의 model 값) */
+  config?: PipelineConfig | null;
   onClose: () => void;
   onSubmit: (req: StartRunRequest) => Promise<void>;
 }
@@ -20,6 +22,8 @@ interface Props {
 interface Prefs {
   repo_path: string;
   runner: RunnerType;
+  /** 설계 단계 모델 ('' = 설정값 사용) */
+  design_model?: string;
 }
 
 function loadPrefs(): Prefs {
@@ -28,6 +32,7 @@ function loadPrefs(): Prefs {
     return {
       repo_path: typeof p.repo_path === 'string' ? p.repo_path : '',
       runner: typeof p.runner === 'string' ? p.runner : 'mock',
+      design_model: MODEL_CHOICES.some((m) => m.id === p.design_model) ? p.design_model : '',
     };
   } catch {
     return { repo_path: '', runner: 'mock' };
@@ -42,10 +47,11 @@ async function readTextFile(file: File): Promise<string> {
   return text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
 }
 
-export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
+export function RunRequestModal({ open, runners, config = null, onClose, onSubmit }: Props) {
   const [task, setTask] = useState('');
   const [repo, setRepo] = useState('');
   const [runner, setRunner] = useState<RunnerType>('mock');
+  const [designModel, setDesignModel] = useState('');
   const [branch, setBranch] = useState('');
   const [source, setSource] = useState<{ name: string; chars: number } | null>(null);
   const [undoText, setUndoText] = useState<string | null>(null);
@@ -70,6 +76,7 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
     // 저장된 실행기가 지금은 꺼져 있으면(예: Codex) Mock 으로 되돌린다
     const ids: string[] = runners.length ? runners.map((r) => r.id) : DEFAULT_ENABLED_RUNNERS;
     setRunner(ids.includes(prefs.runner) ? prefs.runner : 'mock');
+    setDesignModel(prefs.design_model ?? '');
     setSubmitError(null);
     setFileError(null);
     setTimeout(() => textarea.current?.focus(), 0);
@@ -117,13 +124,19 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
     ? runners
     : DEFAULT_ENABLED_RUNNERS.map((id) => ({ id, label: RUNNER_LABELS[id], available: true, version: null }));
   const selectedRunner = runnerOptions.find((r) => r.id === runner);
+  // 설계 단계 모델: Claude Code 로 실행할 때만 의미가 있다 (Mock 은 모델을 쓰지 않음)
+  const designStage = config?.stages.find((s) => s.id === 'design');
+  const effectiveRunner = mode === 'chat' && session ? session.runner : runner;
+  const designRunner = designStage?.runner ?? effectiveRunner;
+  const showDesignModel = !!designStage && effectiveRunner !== 'mock' && designRunner === 'claude_code';
+  const stageModels = showDesignModel && designModel ? { stage_models: { design: designModel } } : {};
   const tooLong = task.length > MAX_CHARS;
   const inChat = mode === 'chat' && session !== null;
   const canStart = task.trim().length > 0 && repo.trim().length > 0 && !tooLong && !submitting && !busy && selectedRunner?.available !== false;
   const canSubmit = inChat ? session.status === 'ACTIVE' && !busy && !submitting && draft.trim().length > 0 : canStart;
 
   function savePrefs() {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ repo_path: repo.trim(), runner } satisfies Prefs));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ repo_path: repo.trim(), runner, design_model: designModel } satisfies Prefs));
   }
 
   function applySession(s: IntakeSession) {
@@ -171,7 +184,9 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
           runner: session.runner,
           intake_id: session.intake_id,
           ...(branch.trim() ? { branch_name: branch.trim() } : {}),
+          ...stageModels,
         });
+        savePrefs();
         resetChat();
       } else {
         await onSubmit({
@@ -180,6 +195,7 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
           runner,
           ...(branch.trim() ? { branch_name: branch.trim() } : {}),
           ...(source ? { task_source_filename: source.name } : {}),
+          ...stageModels,
         });
         savePrefs();
       }
@@ -358,6 +374,28 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
               </select>
             </div>
           </div>
+          {showDesignModel && (
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="mb-1.5 text-sm font-semibold">
+                설계 단계 모델 <span className="font-normal text-slate-500">(이번 실행에만 적용)</span>
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {[{ id: '', label: `설정값${designStage?.model ? ` (${designStage.model})` : ''}`, hint: '파이프라인 설정 그대로' }, ...MODEL_CHOICES].map((m) => (
+                  <label
+                    key={m.id || 'default'}
+                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${designModel === m.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white hover:bg-slate-50'}`}
+                  >
+                    <input type="radio" name="design-model" value={m.id} checked={designModel === m.id} onChange={() => setDesignModel(m.id)} className="sr-only" />
+                    <span className="font-semibold">{m.label}</span>
+                    <span className={`text-xs ${designModel === m.id ? 'text-slate-300' : 'text-slate-500'}`}>{m.hint}</span>
+                  </label>
+                ))}
+              </div>
+              {designModel === 'haiku' && (
+                <p className="text-xs text-slate-500">Haiku 는 비용이 가장 적지만, 큰 변경에서는 다이어그램·화면 시안의 정확도가 떨어질 수 있습니다.</p>
+              )}
+            </fieldset>
+          )}
           {mode === 'direct' && (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="branch-name" className="text-sm font-semibold">
@@ -387,7 +425,7 @@ export function RunRequestModal({ open, runners, onClose, onSubmit }: Props) {
               {chatError}
             </div>
           )}
-          <p className="text-xs text-slate-500">Mock 을 고르면 모든 단계를 Mock 으로 시험 실행합니다. 그 외에는 단계에 지정된 실행기가 우선합니다 (예: 개발 = Codex, 개발검수 = Claude Code).</p>
+          <p className="text-xs text-slate-500">Mock 을 고르면 모든 단계를 Mock 으로 시험 실행합니다. 그 외에는 단계에 지정된 실행기가 우선합니다 (예: 개발검수 = Claude Code).</p>
 
           {submitError && !inChat && (
             <div role="alert" className="whitespace-pre-line rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">

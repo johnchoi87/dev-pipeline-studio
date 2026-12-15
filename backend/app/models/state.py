@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from .pipeline import ArtifactFormat, PipelineConfig, RunnerType
+from .pipeline import MODEL_PATTERN, ArtifactFormat, PipelineConfig, RunnerType
 
 # FAILED: 실행기 오류·타임아웃 등 실행 실패 (게이트 반려 REJECTED 와 구분)
 StageStatus = Literal["PENDING", "RUNNING", "REJECTED", "COMPLETED", "FAILED"]
@@ -158,6 +158,8 @@ class StartRunRequest(BaseModel):
     """요청 본문을 파일에서 불러온 경우 원본 파일명 (추적용)."""
     intake_id: str | None = None
     """대화형 요건 정리 세션에서 확정한 요청이면 그 세션 ID. 질의응답 기록이 분석 단계에 전달된다."""
+    stage_models: dict[str, Annotated[str, Field(pattern=MODEL_PATTERN)]] = Field(default_factory=dict, max_length=20)
+    """이번 실행에서만 단계 모델을 바꾼다 (예: {"design": "haiku"}). 파이프라인 설정 파일은 바꾸지 않는다."""
 
 
 class RunSummary(BaseModel):

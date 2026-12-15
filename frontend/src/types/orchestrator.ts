@@ -171,7 +171,16 @@ export interface StartRunRequest {
   task_source_filename?: string;
   /** 대화형 요건 정리에서 확정한 요청이면 그 세션 ID (질의응답 기록이 분석 단계에 전달됨) */
   intake_id?: string;
+  /** 이번 실행에서만 단계 모델을 바꾼다 (예: { design: 'haiku' }). 설정 파일은 그대로 */
+  stage_models?: Record<string, string>;
 }
+
+/** 실행 요청 창에서 고를 수 있는 Claude Code 모델 (싼 순서) */
+export const MODEL_CHOICES: { id: string; label: string; hint: string }[] = [
+  { id: 'haiku', label: 'Haiku', hint: '가장 저렴 · 빠름' },
+  { id: 'sonnet', label: 'Sonnet', hint: '균형' },
+  { id: 'opus', label: 'Opus', hint: '가장 정확 · 비쌈' },
+];
 
 // ── 대화형 요건 정리 (backend app/models/intake.py) ──────────
 export interface IntakeQuestion {

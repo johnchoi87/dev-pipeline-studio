@@ -141,7 +141,7 @@ export default function App() {
         />
       </main>
 
-      <RunRequestModal open={requestOpen} runners={runners} onClose={() => setRequestOpen(false)} onSubmit={startRun} />
+      <RunRequestModal open={requestOpen} runners={runners} config={config} onClose={() => setRequestOpen(false)} onSubmit={startRun} />
 
       <PipelineEditorModal
         open={editorOpen}

@@ -36,6 +36,7 @@ JSON 설정으로 정의한 개발 파이프라인(요구사항 분석 → 설�
 | 백엔드 API (`/api/pipeline/config`, `/api/runs`, SSE, 산출물 조회, `/api/runners`) | 완료 |
 | 실행기 (Mock / Claude Code / Codex) — Codex 는 기본 꺼짐, `DEVAGENT_ENABLE_CODEX=1` 로 켬 | 완료 |
 | 사용량 기록(단계·회차·실행·요건 정리) · 가벼운 Claude Code 세션 · 단계별 모델(`model`/`effort`) | 완료 |
+| 실행 요청에서 설계 단계 모델 선택 (설정값 / Haiku / Sonnet / Opus, 이번 실행에만 적용) | 완료 |
 | 대화형 요건 정리 (`prompts/00_intake.md`, 질문 ⇄ 답변으로 요청을 다듬은 뒤 실행 · 질의응답 기록을 분석 단계에 전달) | 완료 |
 | 요구사항 분석 에이전트 (`prompts/01_analysis.md`) | 완료 |
 | 설계 에이전트 (`prompts/02_design.md`, PRD 입력 · 요구사항 누락 점검 · 백엔드 변경은 Mermaid 구성도·시퀀스 다이어그램, 화면 변경은 HTML 화면 시안) | 완료 |

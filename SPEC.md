@@ -97,6 +97,8 @@
     로그인(키체인)을 건너뛰는 `--bare` 는 쓰지 않는다. 짧은 프롬프트 기준 턴당 컨텍스트가 약 21K → 14K 토큰으로 준다.
     `DEVAGENT_CLAUDE_LEAN=0` 이면 예전처럼 전체 환경을 불러온다. `WebSearch`·`WebFetch` 는 `allowed_tools` 에 넣지 않는 한 모든 단계에서 거부한다.
   * **단계별 모델 (2026-12-16).** 기본 설정은 요구사항 분석·설계 `sonnet`, 개발 `opus`. 요건 정리 대화는 파이프라인 첫 단계(요구사항 분석)의 모델·노력 수준을 따른다.
+    실행 요청의 `stage_models`(예: `{"design": "haiku"}`)로 이번 실행에서만 단계 모델을 바꿀 수 있다. 설정 파일은 바뀌지 않고 실행 스냅샷에만 반영되며,
+    없는 단계 ID 는 400. 새 개발 요청 창은 Claude Code 로 실행할 때 **설계 단계 모델**(설정값 / Haiku / Sonnet / Opus)을 고를 수 있다.
   * **사용량 기록 (2026-12-16).** 실행기는 세션이 끝날 때(실패 포함) 사용량 이벤트를 한 번 보낸다.
     Claude Code: result 이벤트의 `total_cost_usd`(추정 비용)·`usage`(입력·캐시 쓰기·캐시 읽기·출력 토큰)·`num_turns`·`modelUsage`. Codex: `turn.completed.usage`(비용 없음).
     회차별 사용량은 산출물 `meta.json` 의 `usage`, 단계 합계는 `stage_states.<id>.usage`, 실행 합계는 `RunState.usage`, 요건 정리 대화는 턴별 `meta.usage` 와 세션 `usage` 에 남는다.
@@ -433,7 +435,7 @@ dev-agent-orchestrator/
 | :--- | :--- | :--- |
 | `GET` | `/api/pipeline/config` | 현재 `pipeline.config.json` 설정 반환 |
 | `PUT` | `/api/pipeline/config` | 수정된 파이프라인 JSON 유효성 검증 후 저장 |
-| `POST` | `/api/runs` | 새 파이프라인 실행 시작 (`task_prompt`(최대 100,000자, 여러 줄 가능), `repo_path`(서버 기준 절대 경로), `runner`: `mock`\|`claude_code`\|`codex`, 선택 `branch_name`, 선택 `task_source_filename`, 선택 `intake_id`: 대화형 요건 정리 세션(FR-10)). 성공 시 `201 {run_id}`, 입력 오류 시 `400 {detail}` |
+| `POST` | `/api/runs` | 새 파이프라인 실행 시작 (`task_prompt`(최대 100,000자, 여러 줄 가능), `repo_path`(서버 기준 절대 경로), `runner`: `mock`\|`claude_code`\|`codex`, 선택 `branch_name`, 선택 `task_source_filename`, 선택 `intake_id`: 대화형 요건 정리 세션(FR-10), 선택 `stage_models`: 이번 실행의 단계별 모델 `{단계ID: 모델}`). 성공 시 `201 {run_id}`, 입력 오류 시 `400 {detail}` |
 | `POST` | `/api/intake` | 대화형 요건 정리 시작 (`request`, `repo_path`, `runner`). 첫 에이전트 응답까지 기다려 `201 IntakeSession` 반환. 실행기 실패 시 `502` |
 | `GET` | `/api/intake/{intake_id}` | 요건 정리 세션 조회 |
 | `POST` | `/api/intake/{intake_id}/messages` | 답변 전송 (`text`, 선택 `draft`: 사용자가 고친 요건) → 다음 응답이 반영된 세션. 사용한 세션 `400`, 응답 생성 중 `409` |

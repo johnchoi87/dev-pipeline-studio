@@ -85,6 +85,18 @@ def check_runners_installed(runners: set[str]) -> None:
         raise RunRequestError(f"실행기 CLI 가 설치되어 있지 않습니다: {names}")
 
 
+def apply_stage_models(config: PipelineConfig, overrides: dict[str, str]) -> PipelineConfig:
+    """실행 요청의 단계별 모델 지정을 이번 실행의 설정 스냅샷에만 반영한다."""
+    if not overrides:
+        return config
+    ids = {s.id for s in config.stages}
+    unknown = sorted(set(overrides) - ids)
+    if unknown:
+        raise RunRequestError(f"stage_models 에 없는 단계가 있습니다: {', '.join(unknown)}")
+    stages = [s.model_copy(update={"model": overrides[s.id]}) if s.id in overrides else s for s in config.stages]
+    return config.model_copy(update={"stages": stages})
+
+
 def stage_is_implemented(stage: StageConfig) -> bool:
     try:
         load_template(stage)
@@ -154,7 +166,7 @@ class RunManager:
         if not task:
             raise RunRequestError("개발 요청 내용이 비어 있습니다.")
         repo = check_repo_path(req.repo_path)
-        config = load_config(self.config_path)
+        config = apply_stage_models(load_config(self.config_path), req.stage_models)
         stages = [s for s in config.sorted_stages() if stage_is_implemented(s)]
         # 파일을 수정하는 단계는 git worktree 작업 공간이 필요하다
         if any(is_write_stage(s.allowed_tools) for s in stages):
@@ -193,6 +205,10 @@ class RunManager:
         self.store.save_state(state)
         src = f" (파일: {req.task_source_filename})" if req.task_source_filename else ""
         self._log(state, None, f"개발 요청 접수{src} · {len(state.task_prompt)}자 · runner={req.runner}")
+        if req.stage_models:
+            names = {s.id: s.name for s in config.stages}
+            picked = ", ".join(f"{names[k]}={v}" for k, v in req.stage_models.items())
+            self._log(state, None, f"이번 실행의 단계 모델 지정: {picked} (설정 파일은 그대로)")
         if intake_notes:
             self._log(state, None, f"요건 정리 대화 기록 첨부 ({state.intake_id}) → 요구사항 분석에 전달")
         self._tasks[run_id] = asyncio.create_task(self._execute(state), name=f"run:{run_id}")

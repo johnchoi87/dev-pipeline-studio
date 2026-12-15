@@ -102,6 +102,8 @@ function createRun(req: StartRunRequest, startedAt: Date): RunState {
   const d = startedAt;
   const runId = `run_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${String(seq).padStart(3, '0')}`;
   const snapshot = clone(config);
+  // 실행 요청의 단계별 모델 지정은 이번 실행의 스냅샷에만 반영한다 (백엔드와 같음)
+  for (const st of snapshot.stages) if (req.stage_models?.[st.id]) st.model = req.stage_models[st.id];
   const run: RunState = {
     run_id: runId,
     pipeline_id: snapshot.pipeline_id,
